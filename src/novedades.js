@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-11-30-1",
+    fecha: "30/11/2026",
+    titulo: "💰 Cambios en Finanzas",
+    cambios: [
+      "💰 Ingresos y gastos ahora es solo un resumen de todo lo que entra y sale (facturas, hojas de gasto y banco). Ahí ya no se añade nada.",
+      "📄 Las facturas ya cuentan en el total: las de ingreso suman y las de gasto restan. Se sube el PDF de cada una igual que antes.",
+      "🧾 Hojas de gasto: nuevo botón 💾 Guardar para ir metiendo los gastos durante el mes sin enviarla. Al final del mes pulsa ✅ Generar y enviar y la líder financiera la aprueba.",
+    ],
+  },
+  {
     id: "2026-11-27-1",
     fecha: "27/11/2026",
     titulo: "📣 Aviso de hojas de gastos aprobadas",

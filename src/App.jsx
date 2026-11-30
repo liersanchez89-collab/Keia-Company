@@ -21,7 +21,7 @@ const CLOCKIFY_PROXY = "/api/clockify";
 const USAR_CLOCKIFY = false;
 
 // Returns signed base — FRC can be positive or negative
-function signedBase(r){ const b=parseFloat(r.base)||0; const sign=r.frcSign||r.frc_sign||"+"; return (r.ref||"").startsWith("FRC")&&sign==="-"?-b:b; }
+function signedBase(r){ const b=numE(r.base); const sign=r.frcSign||r.frc_sign||"+"; return (r.ref||"").startsWith("FRC")&&sign==="-"?-b:b; }
 // Parte de un miembro en una factura, con signo (FRC "−" resta)
 function repImporte(r, member){ const rep=r.reparto?.find(x=>x.member===member); const v=Math.abs(parseFloat(rep?.importe)||0); return signedBase(r)<0?-v:v; }
 function isFRCNeg(r){ return (r.ref||"").startsWith("FRC")&&(r.frcSign||r.frc_sign||"+")==="-"; }
@@ -2544,7 +2544,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
       if(r.id!==id) return r;
       const updated={...r,[field]:val};
       if(field==="base"||field==="iva"){
-        const base=parseFloat(field==="base"?val:r.base)||0;
+        const base=numE(field==="base"?val:r.base);
         const ivaPct=parseFloat((field==="iva"?val:r.iva)||"0")||0;
         updated.total=(base*(1+ivaPct/100)).toFixed(2);
       }
@@ -2562,11 +2562,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
   function saveReparto(id, reparto){ setFacturas(f=>f.map(r=>r.id===id?{...r,reparto}:r)); setRepartoModal(null); }
 
   const rows = facturas || [];
-  const totBase=rows.reduce((s,r)=>{
-    const b=parseFloat(r.base)||0;
-    const signed=(r.ref||"").startsWith("FRC")&&r.frcSign==="-" ? -b : b;
-    return s+signed;
-  },0);
+  const totBase=rows.reduce((s,r)=>s+signedBase(r),0);
   const totTotal=rows.reduce((s,r)=>s+(parseFloat(r.total)||0),0);
   // Cobrada / pagada sale de la conciliación del banco. Importes con IVA, que es lo que se mueve en el banco
   const est=r=>estadoPago(pagoInfo,`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.fecha,r.pagado);
@@ -2877,10 +2873,11 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
 
 
 // ── HOJAS DE GASTO TAB ────────────────────────────────────────────────────────
-function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTickets,delTicket,totalCat,totalDia,totalGeneral,enviando,onCancel,onSubmit,projects}){
+function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTickets,delTicket,totalCat,totalDia,totalGeneral,enviando,guardando,onCancel,onSubmit,onGuardar,projects}){
     return(
       <div style={{background:"#FFFFFF",border:"2px solid #171717",borderRadius:16,padding:"24px",marginBottom:20}}>
-        <div style={{fontWeight:800,fontSize:15,color:"#171717",marginBottom:16,fontFamily:FONT_TITULOS}}>📋 Nueva hoja de gastos</div>
+        <div style={{fontWeight:800,fontSize:15,color:"#171717",marginBottom:form._borradorId?4:16,fontFamily:FONT_TITULOS}}>{form._borradorId?"📝 Hoja de gastos guardada":"📋 Nueva hoja de gastos"}</div>
+        {form._borradorId&&<div style={{fontSize:11,color:"#6B665F",marginBottom:16}}>Ve añadiendo los gastos del mes y pulsa 💾 Guardar. Cuando acabe el mes, pulsa ✅ Generar y enviar para que la líder financiera la apruebe.</div>}
 
         {/* Datos generales */}
         <div style={{fontWeight:700,fontSize:10,color:"#3D3A36",letterSpacing:"0",marginBottom:10}}>Datos generales</div>
@@ -3068,7 +3065,11 @@ function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTick
               style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:8,padding:"8px 16px",fontSize:11,cursor:"pointer",fontFamily:"inherit",color:"#6B665F"}}>
               Cancelar
             </button>
-            <button onClick={onSubmit} disabled={enviando}
+            <button onClick={onGuardar} disabled={enviando||guardando} title="Guarda la hoja sin enviarla para seguir añadiendo gastos durante el mes"
+              style={{background:"#FFFFFF",color:"#171717",border:"1.5px solid #171717",borderRadius:8,padding:"8px 16px",fontSize:11,fontWeight:700,cursor:(enviando||guardando)?"not-allowed":"pointer",fontFamily:"inherit",opacity:guardando?.7:1}}>
+              {guardando?"⏳ Guardando...":"💾 Guardar"}
+            </button>
+            <button onClick={onSubmit} disabled={enviando||guardando}
               style={{background:"#D3CFC9",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:11,fontWeight:700,cursor:enviando?"not-allowed":"pointer",fontFamily:"inherit",opacity:enviando?.7:1}}>
               {enviando?"⏳ Generando...":"✅ Generar y enviar"}
             </button>
@@ -3234,6 +3235,66 @@ function SolicitudHojaGasto({projects, unlocked, hojas, setHojas}){
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(FORM_VACIO);
   const [enviando, setEnviando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
+  // Borradores: hojas guardadas para ir rellenando durante el mes (cada uno ve las suyas)
+  const [borradores, setBorradores] = useState([]);
+  function cargarBorradores(){
+    sb.from("borradores_hoja_gasto").select("*").order("updated_at",{ascending:false})
+      .then(({data,error})=>{ if(error) console.warn("borradores",error.message); setBorradores(data||[]); });
+  }
+  useEffect(()=>{ cargarBorradores(); },[]);
+
+  // Sube los tickets nuevos (los ya subidos se quedan como están) → [{nombre,url,path}]
+  async function subirTickets(ts){
+    const lista=[];
+    for(let i=0;i<form.tickets.length;i++){
+      const t=form.tickets[i];
+      if(t.url&&!t.file){ lista.push({nombre:t.nombre,url:t.url,path:t.path}); continue; }
+      const tPath=`hojas/tickets/${ts}_${i}_${t.nombre}`;
+      const {error:tErr}=await sb.storage.from("hoja_gasto").upload(tPath,t.file);
+      if(!tErr){
+        const {data:{publicUrl:tUrl}}=sb.storage.from("hoja_gasto").getPublicUrl(tPath);
+        lista.push({nombre:t.nombre,url:tUrl,path:tPath});
+      } else console.warn("ticket",tErr.message);
+    }
+    return lista;
+  }
+  function nuevaHoja(){ setForm(FORM_VACIO); setShowForm(true); }
+  function abrirBorrador(b){
+    const d=b.datos||{};
+    setForm({...FORM_VACIO,...d,tickets:(d.tickets||[]).map(t=>({...t,preview:t.url})),_borradorId:b.id});
+    setShowForm(true);
+    window.scrollTo({top:0,behavior:"smooth"});
+  }
+  async function guardarBorrador(){
+    if(!form.nombre.trim()){ alert("Selecciona tu nombre"); return; }
+    setGuardando(true);
+    try{
+      const tickets=await subirTickets(Date.now());
+      const {_borradorId,...resto}=form;
+      const datos={...resto,tickets,total:totalGeneral()};
+      let id=_borradorId;
+      if(id){
+        const {error}=await sb.from("borradores_hoja_gasto").update({datos,updated_at:new Date().toISOString()}).eq("id",id);
+        if(error) throw error;
+      } else {
+        const {data,error}=await sb.from("borradores_hoja_gasto").insert({datos}).select().single();
+        if(error) throw error;
+        id=data.id;
+      }
+      setForm(f=>({...f,tickets:tickets.map(t=>({...t,preview:t.url})),_borradorId:id}));
+      cargarBorradores();
+      alert("💾 Hoja guardada. Puedes seguir añadiendo gastos durante el mes y enviarla cuando acabe.");
+    }catch(err){ console.error(err); alert("Error guardando la hoja: "+err.message); }
+    setGuardando(false);
+  }
+  async function borrarBorrador(b){
+    if(!window.confirm("¿Borrar esta hoja guardada? No se ha enviado todavía.")) return;
+    const {error}=await sb.from("borradores_hoja_gasto").delete().eq("id",b.id);
+    if(error){ alert("Error borrando: "+error.message); return; }
+    if(form._borradorId===b.id){ setForm(FORM_VACIO); setShowForm(false); }
+    cargarBorradores();
+  }
 
   useEffect(()=>{
     sb.from("solicitudes_hoja_gasto").select("*").order("created_at",{ascending:false})
@@ -3454,25 +3515,19 @@ ${form.tickets&&form.tickets.length>0?`
       const xlsxPath = `hojas/${ts}_${nombreArchivo}`;
       let xlsxUrl = "";
 
-      // Subir tickets/fotos
-      const ticketsUrls = [];
-      for(let i=0;i<form.tickets.length;i++){
-        const t=form.tickets[i];
-        const tPath=`hojas/tickets/${ts}_${i}_${t.nombre}`;
-        const {error:tErr}=await sb.storage.from("hoja_gasto").upload(tPath,t.file);
-        if(!tErr){
-          const {data:{publicUrl:tUrl}}=sb.storage.from("hoja_gasto").getPublicUrl(tPath);
-          ticketsUrls.push({nombre:t.nombre,url:tUrl,path:tPath});
-        }
-      }
+      // Subir tickets/fotos (los de una hoja guardada ya están subidos)
+      const ticketsUrls = await subirTickets(ts);
+      const {_borradorId, ...formSinBorrador} = form;
 
       // Guardar BD — incluir el HTML en datos para poder abrirlo sin pasar por Storage
       const {error:dbErr}=await sb.from("solicitudes_hoja_gasto").insert({
         nombre_archivo: nombreArchivo, url: xlsxUrl, path: xlsxPath,
         estado: "pendiente",
-        datos: JSON.stringify({...form,tickets:ticketsUrls,total:grandTotal,html}),
+        datos: JSON.stringify({...formSinBorrador,tickets:ticketsUrls,total:grandTotal,html}),
       });
-      if(dbErr) console.warn("Error guardando BD:",dbErr.message);
+      if(dbErr){ console.warn("Error guardando BD:",dbErr.message); throw new Error("No se ha podido enviar la hoja: "+dbErr.message); }
+      // Ya enviada: la hoja guardada deja de estar en borradores
+      if(_borradorId){ await sb.from("borradores_hoja_gasto").delete().eq("id",_borradorId); cargarBorradores(); }
 
       alert("✅ Hoja de gasto enviada. Se ha abierto una nueva pestaña para imprimir o guardar como PDF.");
       setForm(FORM_VACIO);
@@ -3569,18 +3624,42 @@ ${form.tickets&&form.tickets.length>0?`
           <div style={{fontSize:11,color:"#6B665F",marginTop:2}}>Rellena el formulario, adjunta tickets y envía para aprobación</div>
         </div>
         {!showForm&&(
-          <button onClick={()=>setShowForm(true)}
+          <button onClick={nuevaHoja}
             style={{background:"#D3CFC9",color:"#FFF",border:"none",borderRadius:8,padding:"8px 16px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>
             + Nueva hoja de gastos
           </button>
         )}
       </div>
 
-      {showForm&&<FormularioHojaGasto projects={projects} form={form} updForm={updForm} updDia={updDia} addDia={addDia} delDia={delDia} updGasto={updGasto} addTickets={addTickets} delTicket={delTicket} totalCat={totalCat} totalDia={totalDia} totalGeneral={totalGeneral} enviando={enviando} onCancel={()=>setShowForm(false)} onSubmit={generarYEnviar}/>}
+      {showForm&&<FormularioHojaGasto projects={projects} form={form} updForm={updForm} updDia={updDia} addDia={addDia} delDia={delDia} updGasto={updGasto} addTickets={addTickets} delTicket={delTicket} totalCat={totalCat} totalDia={totalDia} totalGeneral={totalGeneral} enviando={enviando} guardando={guardando} onCancel={()=>setShowForm(false)} onSubmit={generarYEnviar} onGuardar={guardarBorrador}/>}
+
+      {borradores.length>0&&(
+        <div style={{marginBottom:16}}>
+          <div style={{fontWeight:700,fontSize:10,color:"#3D3A36",letterSpacing:"0",marginBottom:8}}>📝 Guardadas sin enviar ({borradores.length})</div>
+          <div style={{display:"flex",flexDirection:"column",gap:8}}>
+            {borradores.map(b=>{
+              const d=b.datos||{};
+              const editando=showForm&&form._borradorId===b.id;
+              return(
+                <div key={b.id} style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",background:"#FFFFFF",border:editando?"1.5px solid #171717":"1px solid #E5E2DD",borderRadius:12,padding:"10px 14px"}}>
+                  <div style={{flex:"1 1 200px",minWidth:0}}>
+                    <div style={{fontSize:12,fontWeight:700,color:"#171717"}}>{d.nombre||b.autor||"—"}{d.actividad?` · ${d.actividad}`:""}</div>
+                    <div style={{fontSize:10,color:"#6B665F"}}>Guardada el {new Date(b.updated_at||b.created_at).toLocaleDateString("es-ES")} · {(d.dias||[]).length} día{(d.dias||[]).length===1?"":"s"} · {(d.tickets||[]).length} ticket{(d.tickets||[]).length===1?"":"s"}</div>
+                  </div>
+                  <div style={{fontSize:14,fontWeight:800,color:"#171717",fontFamily:FONT_TITULOS}}>{(parseFloat(d.total)||0).toFixed(2)}€</div>
+                  <span style={{background:"#F2F0ED",color:"#57534E",fontSize:10,fontWeight:700,padding:"3px 10px",borderRadius:99}}>📝 Sin enviar</span>
+                  {!editando&&<button onClick={()=>abrirBorrador(b)} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:7,padding:"5px 12px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✏️ Seguir rellenando</button>}
+                  <button onClick={()=>borrarBorrador(b)} title="Borrar hoja guardada" style={{background:"none",border:"none",color:"#B91C1C",cursor:"pointer",fontSize:12,fontFamily:"inherit"}}>🗑</button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {loading&&<div style={{padding:20,textAlign:"center",color:"#7F7973",fontSize:11}}>Cargando...</div>}
 
-      {!loading&&solicitudes.length===0&&!showForm&&(
+      {!loading&&solicitudes.length===0&&borradores.length===0&&!showForm&&(
         <div style={{background:"#F7F6F4",border:"1px dashed #E5E2DD",borderRadius:12,padding:"32px",textAlign:"center",color:"#7F7973"}}>
           <div style={{fontSize:32,marginBottom:8}}>📂</div>
           <div style={{fontSize:12}}>No hay solicitudes todavía</div>
@@ -7498,39 +7577,63 @@ function MovimientosLista({filas, setFilas, projects, gasto}){
   );
 }
 
-function IngresosDineroTab({ingresos, setIngresos, gastos, setGastos, projects}){
-  const ti=ingresos.reduce((s,r)=>s+importeIngreso(r),0), tg=gastos.reduce((s,r)=>s+importeIngreso(r),0);
-  const saldo=ti-tg;
+// 💰 Ingresos y gastos: solo resumen de todo el dinero (facturas, hojas de gasto y otros del banco). No se añade nada aquí.
+function ResumenDineroTab({ing, gas, hojas, otros, irA}){
+  const lineas=[];
+  (ing||[]).forEach(r=>lineas.push({k:`i${r.id}`,signo:1,origen:"Factura",fecha:r.fecha,concepto:r.descripcion||r.ref||"Factura de ingreso",ref:r.ref,proyecto:r.proyecto,importe:signedBase(r),pdf:r.linkFactura}));
+  (gas||[]).forEach(r=>lineas.push({k:`g${r.id}`,signo:-1,origen:"Factura",fecha:r.fecha,concepto:r.descripcion||r.ref||"Factura de gasto",ref:r.ref,proyecto:r.proyecto,importe:signedBase(r),pdf:r.linkFactura}));
+  (hojas||[]).forEach(r=>lineas.push({k:`h${r.id}`,signo:-1,origen:"Hoja de gasto",fecha:r.fecha,concepto:[r.responsable,r.concepto].filter(Boolean).join(" · ")||"Hoja de gasto",proyecto:hojaPorProyecto(r).map(x=>x.proyecto).filter(Boolean).join(", "),importe:numE(r.importe),pdf:r.link}));
+  (otros||[]).filter(o=>o.computa&&!o.partida).forEach(o=>{ const v=numE(o.importe); lineas.push({k:`o${o.id}`,signo:v>=0?1:-1,origen:"Banco",fecha:o.fecha,concepto:o.nota||o.concepto||"Movimiento del banco",proyecto:o.proyecto,importe:Math.abs(v)}); });
+  const ingresos=lineas.filter(l=>l.signo>0).sort((a,b)=>bancoTs(b.fecha)-bancoTs(a.fecha));
+  const gastos=lineas.filter(l=>l.signo<0).sort((a,b)=>bancoTs(b.fecha)-bancoTs(a.fecha));
+  const ti=ingresos.reduce((s,l)=>s+l.importe,0), tg=gastos.reduce((s,l)=>s+l.importe,0), saldo=ti-tg;
+  const porOrigen=(lista,o)=>lista.filter(l=>l.origen===o).reduce((s,l)=>s+l.importe,0);
+  const Lista=({titulo,filas,total,color})=>(
+    <div style={{background:"#FFF",border:"1px solid #E5E2DD",borderRadius:12,overflow:"hidden",marginBottom:16}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 14px",borderBottom:"1px solid #EDEBE8"}}>
+        <span style={{fontSize:13,fontWeight:700,color:"#171717",fontFamily:FONT_TITULOS}}>{titulo} ({filas.length})</span>
+        <span style={{fontSize:13,fontWeight:800,color}}>{eur(total)}</span>
+      </div>
+      {filas.length===0&&<div style={{padding:"18px 14px",fontSize:11,color:"#7F7973",textAlign:"center"}}>Nada todavía</div>}
+      {filas.map((l,i)=>(
+        <div key={l.k} style={{display:"flex",alignItems:"center",gap:10,padding:"8px 14px",borderBottom:i<filas.length-1?"1px solid #F2F0ED":"none",fontSize:11,flexWrap:"wrap"}}>
+          <span style={{width:74,color:"#6B665F",flexShrink:0}}>{l.fecha||"s/f"}</span>
+          <span style={{background:"#F2F0ED",color:"#57534E",borderRadius:99,padding:"1px 8px",fontSize:9,fontWeight:700,flexShrink:0}}>{l.origen}</span>
+          <span style={{flex:"1 1 160px",minWidth:0,color:"#171717",fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}} title={l.concepto}>{l.concepto}{l.ref&&l.ref!==l.concepto?<span style={{color:"#7F7973",fontWeight:400}}> · {l.ref}</span>:null}</span>
+          {l.proyecto&&<span style={{color:"#6B665F",fontSize:10}}>{l.proyecto}</span>}
+          {l.pdf&&<a href={l.pdf} target="_blank" rel="noreferrer" style={{color:"#3D3A36",fontSize:10,fontWeight:700,textDecoration:"none"}}>📄 ↗</a>}
+          <span style={{fontWeight:700,color,minWidth:84,textAlign:"right"}}>{l.signo<0?"−":"+"}{eur(Math.abs(l.importe))}</span>
+        </div>
+      ))}
+    </div>
+  );
   return(
     <div>
+      <div style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#57534E",marginBottom:14}}>
+        💰 Resumen de todo lo que entra y sale. Aquí no se añade nada: el dinero se mete en <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("facturas")}>📄 Facturas</b> y en <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("hojas")}>🧾 Hojas Gasto</b>.
+      </div>
       <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:18}}>
-        {[["Ingresos",ti,"#059669"],["Gastos",-tg,"#B91C1C"],["Saldo",saldo,saldo>=0?"#2B2926":"#B91C1C"]].map(([l,v,c])=>(
-          <div key={l} style={{flex:"1 1 140px",background:"#FFF",border:"1px solid #E5E2DD",borderRadius:12,padding:"10px 14px"}}>
+        {[["Ingresos",ti,"#059669",`Facturas ${eur(porOrigen(ingresos,"Factura"))}`],
+          ["Gastos",-tg,"#B91C1C",`Facturas ${eur(porOrigen(gastos,"Factura"))} · Hojas ${eur(porOrigen(gastos,"Hoja de gasto"))}`],
+          ["Saldo",saldo,saldo>=0?"#2B2926":"#B91C1C","Ingresos − gastos"]].map(([l,v,c,sub])=>(
+          <div key={l} style={{flex:"1 1 180px",background:"#FFF",border:"1px solid #E5E2DD",borderRadius:12,padding:"10px 14px"}}>
             <div style={{fontSize:11,color:"#6B665F",fontWeight:600}}>{l}</div>
             <div style={{fontSize:18,fontWeight:800,color:c}}>{v<0?"−":""}{eur(Math.abs(v))}</div>
+            <div style={{fontSize:9,color:"#7F7973"}}>{sub}</div>
           </div>
         ))}
       </div>
-      <MovimientosLista filas={ingresos} setFilas={setIngresos} projects={projects}/>
-      <MovimientosLista filas={gastos} setFilas={setGastos} projects={projects} gasto/>
+      <Lista titulo="Ingresos" filas={ingresos} total={ti} color="#059669"/>
+      <Lista titulo="Gastos" filas={gastos} total={tg} color="#B91C1C"/>
     </div>
   );
 }
 
 function FinanzasTab({ing:ingTodo,setIng,gas:gasTodo,setGas,hojas,setHojas,projects,diamante,setDiamante,sb}){
   const [sub,setSub]=useState("dinero");
-  // es_ingreso = true → movimiento de 💰 Ingresos y gastos: es lo único que cuenta en las cuentas.
-  // Las facturas (es_ingreso = false) solo se guardan como registro: no suman ni restan en ningún sitio.
-  const cuenta=r=>!!r.es_ingreso;
-  const ing=(ingTodo||[]).filter(cuenta), gas=(gasTodo||[]).filter(cuenta);
-  const factIng=(ingTodo||[]).filter(r=>!cuenta(r)), factGas=(gasTodo||[]).filter(r=>!cuenta(r));
-  const parte=(setter,quien)=>upd=>setter(prev=>{
-    const mia=prev.filter(r=>quien(r)), otra=prev.filter(r=>!quien(r));
-    const nueva=typeof upd==="function"?upd(mia):upd;
-    return [...otra,...nueva];
-  });
-  const setIngDinero=parte(setIng,cuenta), setIngFacturas=parte(setIng,r=>!cuenta(r));
-  const setGasDinero=parte(setGas,cuenta), setGasFacturas=parte(setGas,r=>!cuenta(r));
+  // Desde el 30/11/2026 las facturas cuentan: las de ingreso suman y las de gasto restan en el total.
+  // 💰 Ingresos y gastos es solo un resumen (no se añade nada ahí).
+  const ing=ingTodo||[], gas=gasTodo||[];
   const [bancoMovs,setBancoMovs]=useState(null);
   const [bancoPend,setBancoPend]=useState(null);
   // Movimientos del banco: se recargan al cambiar de apartado (Banco los carga él mismo y los devuelve por onMovs)
@@ -7835,14 +7938,14 @@ function FinanzasTab({ing:ingTodo,setIng,gas:gasTodo,setGas,hojas,setHojas,proje
           }}>{t.label}</button>
         ))}
       </div>
-      {sub==="dinero"  &&<IngresosDineroTab ingresos={ing} setIngresos={setIngDinero} gastos={gas} setGastos={setGasDinero} projects={projects}/>}
+      {sub==="dinero"  &&<ResumenDineroTab ing={ing} gas={gas} hojas={hojas} otros={otros} irA={setSub}/>}
       {sub==="facturas"&&<div>
         <div style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#57534E",marginBottom:14}}>
-          📄 Aquí solo se guardan las facturas (foto o PDF) como registro. <b>No suman ni restan</b>: el dinero se apunta en 💰 Ingresos y gastos.
+          📄 Las facturas cuentan en el total de la empresa: <b>las de ingreso suman y las de gasto restan</b>. Sube el PDF de cada factura.
         </div>
-        <FacturasTab facturas={factIng} setFacturas={setIngFacturas} tipo="ingresos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
+        <FacturasTab facturas={ing} setFacturas={setIng} tipo="ingresos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
         <div style={{height:24}}/>
-        <FacturasTab facturas={factGas} setFacturas={setGasFacturas} tipo="gastos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
+        <FacturasTab facturas={gas} setFacturas={setGas} tipo="gastos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
       </div>}
       {sub==="hojas"   &&<HojasGastoTab hojas={hojas} setHojas={setHojas} gastos={gas} projects={projects} pagoInfo={pagoInfo} onSaldada={toggleSaldada}/>}
       {sub==="otros"   &&<OtrosGastosTab movs={bancoMovs} guardar={guardarBanco} projects={projects} irBanco={()=>setSub("banco")} ing={ing}/>}
@@ -11249,8 +11352,8 @@ export default function Dashboard(){
   const [cv,setCVRaw]          = useState(()=>initByMember(INIT_MEMBERS));
   const [ing,setIngRaw]        = useState([]);
   const [gas,setGasRaw]        = useState([]);
-  // Lo que cuenta en las cuentas: solo 💰 Ingresos y gastos (las facturas son solo registro)
-  const ingC = ing.filter(r=>r.es_ingreso), gasC = gas.filter(r=>r.es_ingreso);
+  // Desde el 30/11/2026 cuentan todas las facturas: las de ingreso suman y las de gasto restan
+  const ingC = ing, gasC = gas;
   const [hojas,setHojasRaw]    = useState([]);
   const [crm,setCRMRaw]        = useState(()=>initCRM(INIT_PROJECTS));
   const [actas,setActasRaw] = useState([]);
@@ -11938,7 +12041,7 @@ export default function Dashboard(){
       <FotoAmpliada font={FONT_TEXTO}/>
 
       {/* ── CONTENT ── */}
-      {/* Solo cuentan los movimientos de 💰 Ingresos y gastos; las facturas son solo registro */}
+      {/* Cuentan todas las facturas (ingreso suma, gasto resta) y las hojas de gasto */}
       <div className="keia-hoja">
       <div key={tab} className="blesk-content keia-entrar" style={{padding:"28px 32px 48px",maxWidth:1400,margin:"0 auto"}}>
         {tab==="inicio"     && <InicioTab bp={bp} cv={cv} ing={ingC} gas={gasC} hojas={hojas} projects={projectsV} tareas={tareas} setTareas={setTareas}/>}
