@@ -3063,7 +3063,7 @@ function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTick
           <div style={{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap",justifyContent:"flex-end"}}>
           <div style={{maxWidth:320,background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"8px 12px",fontSize:10.5,color:"#57534E",lineHeight:1.5}}>
             <b>💾 Guardar</b>: guárdala durante el mes y ve añadiendo los gastos que vayas teniendo.<br/>
-            <b>✅ Generar y enviar</b>: envíala solo <b>a final de mes</b>, cuando ya estén todos los gastos. Así la líder financiera la aprueba.
+            <b>✅ Generar y enviar</b>: envíala solo <b>a final de mes</b>, cuando ya estén todos los gastos. Así la líder financiera, Naroa, la aprueba.
           </div>
           <div style={{display:"flex",gap:8}}>
             <button onClick={onCancel}
@@ -3627,7 +3627,7 @@ ${form.tickets&&form.tickets.length>0?`
       <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:14,flexWrap:"wrap",gap:8}}>
         <div>
           <div style={{fontWeight:700,fontSize:14,color:"#171717",fontFamily:FONT_TITULOS}}>📋 Solicitudes de hoja de gasto</div>
-          <div style={{fontSize:11,color:"#6B665F",marginTop:2}}>Durante el mes ve guardando tu hoja con 💾 Guardar y, a final de mes, envíala con ✅ Generar y enviar para que la apruebe la líder financiera</div>
+          <div style={{fontSize:11,color:"#6B665F",marginTop:2}}>Durante el mes ve guardando tu hoja con 💾 Guardar y, a final de mes, envíala con ✅ Generar y enviar para que la apruebe la líder financiera, Naroa</div>
         </div>
         {!showForm&&(
           <button onClick={nuevaHoja}
