@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-11-30-2",
+    fecha: "30/11/2026",
+    titulo: "🧾 Hojas de gasto: cómo enviarlas",
+    cambios: [
+      "Junto a los botones de la hoja de gastos se explica cómo funciona: 💾 Guardar durante el mes para ir añadiendo gastos y ✅ Generar y enviar a final de mes para que la líder financiera la apruebe.",
+    ],
+  },
+  {
     id: "2026-11-30-1",
     fecha: "30/11/2026",
     titulo: "💰 Cambios en Finanzas",
