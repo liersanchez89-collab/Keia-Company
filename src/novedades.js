@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-11-30-4",
+    fecha: "30/11/2026",
+    titulo: "👥 Cambio en el equipo",
+    cambios: [
+      "Sara ya no forma parte de KEIA: deja de salir en las listas, rankings y selectores de la app y ya no puede entrar. Sus datos antiguos siguen contando en los totales.",
+    ],
+  },
+  {
     id: "2026-11-30-3",
     fecha: "30/11/2026",
     titulo: "🧾 Hojas de gasto: cómo enviarlas",
