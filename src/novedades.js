@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-10",
+    fecha: "01/12/2026",
+    titulo: "🎬 Intro con más calidad",
+    cambios: [
+      "La intro de la app se ve más nítida: bordes más limpios, sin cuadraditos y en alta resolución.",
+    ],
+  },
+  {
     id: "2026-12-01-9",
     fecha: "01/12/2026",
     titulo: "🎬 Nueva intro al abrir la app",

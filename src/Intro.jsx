@@ -10,7 +10,7 @@ const css = `
 @keyframes kOut { to{opacity:0;visibility:hidden} }
 .k-intro{position:fixed;inset:0;z-index:100000;background:#000;display:flex;align-items:center;justify-content:center;cursor:pointer}
 .k-intro.saliendo{animation:kOut .35s ease-in forwards}
-.k-intro video{width:min(94vw,840px);height:auto;display:block}
+.k-intro video{width:min(94vw,960px);height:auto;display:block}
 .k-intro .k-logo{width:min(62vw,320px);animation:kLogo .7s cubic-bezier(.2,.8,.2,1) both}
 .k-intro .k-toca{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);color:#fff;font:600 13px Inter,Arial,sans-serif;
   background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);border-radius:99px;padding:9px 18px;white-space:nowrap}
