@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-9",
+    fecha: "01/12/2026",
+    titulo: "🎬 Nueva intro al abrir la app",
+    cambios: [
+      "Al abrir la app sale una intro con sonido y al final el logo de KEIA. Sale una vez cada vez que abres la app y te la puedes saltar tocando la pantalla.",
+      "Si el móvil no deja que suene sola, sale «▶ Toca para empezar».",
+    ],
+  },
+  {
     id: "2026-12-01-8",
     fecha: "01/12/2026",
     titulo: "Intro al abrir la app",
