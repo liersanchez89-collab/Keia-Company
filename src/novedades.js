@@ -18,6 +18,7 @@ export const NOVEDADES = [
     cambios: [
       "Las hojas de gastos aprobadas se guardan en Drive dentro de su año y su mes: FINANZAS › Hoja de Gastos › 2026 › Noviembre. El mes es el de los gastos (no el día en que se aprueba).",
       "Los nombres llevan el mes en vez de la fecha: «Leire - Noviembre - 64,51 €».",
+      "Las hojas aprobadas tienen el botón «📁 Guardar en Drive» (líder financiera y admin) para guardar las que se aprobaron antes de que existiera esto. Si ya está en Drive, no la repite.",
     ],
   },
   {

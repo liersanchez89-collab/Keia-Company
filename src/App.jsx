@@ -3282,6 +3282,20 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
                 </button>
               </>
             )}
+            {unlocked&&s.estado==="aprobada"&&(
+              <button onClick={async()=>{
+                try{
+                  const {data}=await sb.auth.getSession();
+                  const r=await fetch(`/api/drive-hoja?id=${s.id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}});
+                  const o=await r.json().catch(()=>({}));
+                  if(!r.ok) throw new Error(o.error||`Error ${r.status}`);
+                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo (FINANZAS › Hoja de Gastos › año › mes).");
+                }catch(e){ alert("No se ha podido guardar en Drive: "+e.message); }
+              }} title="Guarda esta hoja en el Drive del equipo (si ya está, no la repite)"
+                style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
+                📁 Guardar en Drive
+              </button>
+            )}
             {unlocked&&(
               <button onClick={()=>eliminar(s.id,s.path,s.datos)}
                 style={{background:"none",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 8px",fontSize:11,cursor:"pointer",color:"#7F7973",fontFamily:"inherit"}}>
