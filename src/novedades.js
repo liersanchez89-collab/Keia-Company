@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-3",
+    fecha: "01/12/2026",
+    titulo: "🧾 Facturas por trimestres y libros",
+    cambios: [
+      "Facturas recibidas (gastos): nueva columna «Nº Factura» para apuntar el número que pone el proveedor (también al aprobar una escaneada).",
+      "Emitidas y recibidas ahora van por año → trimestre (1º, 2º, 3º y 4º) → mes (enero, febrero…), con el recuento de cada mes, de cada trimestre y el total del año.",
+      "Cada trimestre tiene su botón «⬇ Libro» para descargar el libro de facturas de esos tres meses, y al final del año el «⬇ Libro anual» con todo el año y el recuento por trimestres.",
+    ],
+  },
+  {
     id: "2026-12-01-2",
     fecha: "01/12/2026",
     titulo: "📁 Hojas de gastos también en Drive",

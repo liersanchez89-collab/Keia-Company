@@ -2222,6 +2222,7 @@ function AprobarFacturaModal({factura, facturas, tipo, onConfirm, onCancel}){
   const [tipoSel, setTipoSel] = useState("FC");
   const [pdf, setPdf] = useState(factura.linkFactura||"");
   const [refEdit, setRefEdit] = useState(()=>siguienteRef("FC"));
+  const [numProv, setNumProv] = useState(factura.num_factura||"");
   function selectTipo(t){
     setTipoSel(t);
     setRefEdit(siguienteRef(t));
@@ -2249,6 +2250,13 @@ function AprobarFacturaModal({factura, facturas, tipo, onConfirm, onCancel}){
           <div style={{fontSize:10,fontWeight:700,color:"#3D3A36",letterSpacing:"0",marginBottom:6}}>Archivo de la factura (PDF) *</div>
           <PdfCell value={pdf} onChange={setPdf} tipo={tipo}/>
         </div>
+        {tipo==="gastos"&&(
+          <div style={{marginBottom:14}}>
+            <div style={{fontSize:10,fontWeight:700,color:"#3D3A36",letterSpacing:"0",marginBottom:6}}>Nº de factura (el que pone el proveedor)</div>
+            <input value={numProv} onChange={e=>setNumProv(e.target.value)} placeholder="Ej: 2026-0153"
+              style={{width:"100%",border:"1.5px solid #E5E2DD",borderRadius:8,padding:"8px 12px",fontSize:14,fontFamily:"inherit",color:"#2B2926",outline:"none",boxSizing:"border-box"}}/>
+          </div>
+        )}
         <div style={{marginBottom:20}}>
           <div style={{fontSize:10,fontWeight:700,color:"#3D3A36",letterSpacing:"0",marginBottom:6}}>Referencia asignada</div>
           <input value={refEdit} onChange={e=>setRefEdit(e.target.value)}
@@ -2260,7 +2268,7 @@ function AprobarFacturaModal({factura, facturas, tipo, onConfirm, onCancel}){
             style={{background:"#F2F0ED",color:"#3D3A36",border:"none",borderRadius:8,padding:"8px 18px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
             Cancelar
           </button>
-          <button disabled={!pdf} title={pdf?"":"Sube el PDF de la factura"} onClick={()=>onConfirm({...factura,ref:refEdit,linkFactura:pdf,_pendiente:undefined,_fileNombre:undefined})}
+          <button disabled={!pdf} title={pdf?"":"Sube el PDF de la factura"} onClick={()=>onConfirm({...factura,ref:refEdit,num_factura:tipo==="gastos"?numProv:(factura.num_factura||""),linkFactura:pdf,_pendiente:undefined,_fileNombre:undefined})}
             style={{background:pdf?"#059669":"#B5AFA8",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:12,fontWeight:700,cursor:pdf?"pointer":"not-allowed",fontFamily:"inherit"}}>
             ✅ Confirmar y añadir
           </button>
@@ -2447,7 +2455,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
           try{ parsed=JSON.parse(text.replace(/```json|```/g,"").trim()); }catch(err){}
         }catch(err){ console.error("Error escaneando",file.name,err); }
         if(!fileUrl&&!parsed.total&&!parsed.base) continue;
-        nuevas.push({id:Date.now()+nuevas.length,fecha:parsed.fecha||"",base:String(parsed.base||""),iva:parsed.iva||"21%",total:String(parsed.total||""),ref:parsed.ref||"",descripcion:parsed.descripcion||file.name,proyecto:"",linkFactura:fileUrl,reparto:[],_pendiente:true,_fileNombre:file.name});
+        nuevas.push({id:Date.now()+nuevas.length,fecha:parsed.fecha||"",base:String(parsed.base||""),iva:parsed.iva||"21%",total:String(parsed.total||""),ref:parsed.ref||"",num_factura:tipo==="gastos"?(parsed.ref||""):"",descripcion:parsed.descripcion||file.name,proyecto:"",linkFactura:fileUrl,reparto:[],_pendiente:true,_fileNombre:file.name});
       }
       if(nuevas.length){
         // Guardar en Supabase con estado pendiente (sin id — lo genera Supabase)
@@ -2459,6 +2467,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
           iva: r.iva||"21%",
           total: r.total||"",
           ref: r.ref||"",
+          num_factura: r.num_factura||"",
           descripcion: r.descripcion||"",
           proyecto: "",
           link_factura: r.linkFactura||"",
@@ -2541,7 +2550,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
     requireUnlock(()=>{
       const currentYear=new Date().getFullYear().toString();
       setCollapsed(col=>({...col,[currentYear]:false}));
-      setFacturas(f=>[{id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",descripcion:"",linkFactura:"",reparto:[]},...f]);
+      setFacturas(f=>[{id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",num_factura:"",descripcion:"",linkFactura:"",reparto:[]},...f]);
     });
   }
   function doUpd(id,field,val){
@@ -2698,40 +2707,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
           </div>
         </div>
       )}
-      {/* Sections by year */}
-      {years.map(year=>{
-        const yrows = rows.filter(r=>getYear(r.fecha)===year);
-        const yBase = yrows.reduce((s,r)=>{ const b=parseFloat(r.base)||0; return s+((r.ref||"").startsWith("FRC")&&r.frcSign==="-"?-b:b); },0);
-        const yTotal = yrows.reduce((s,r)=>s+(parseFloat(r.total)||0),0);
-        const currentYear=new Date().getFullYear().toString();
-        const isOpen=collapsed[year]===undefined?year===currentYear:!collapsed[year];
-        // Split by type and sort by ref number
-        const types = [...new Set(yrows.map(r=>getRefType(r.ref)))].sort();
-        return(
-          <div key={year} style={{marginBottom:12,borderRadius:12,overflow:"hidden",border:`1px solid ${ac}33`}}>
-            <div onClick={()=>setCollapsed(c=>({...c,[year]:!c[year]}))}
-              style={{background:ac,padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",flexWrap:"wrap",gap:"6px 12px"}}>
-              <span style={{color:"#FFF",fontWeight:700,fontSize:13,fontFamily:FONT_TITULOS}}>{year} · {yrows.length} facturas{yrows.some(r=>est(r)==="no")&&<span style={{marginLeft:8,background:"#F7F6F4",color:"#A8341F",borderRadius:99,padding:"1px 8px",fontSize:10,whiteSpace:"nowrap"}}>⏳ {yrows.filter(r=>est(r)==="no").length} sin {tipo==="ingresos"?"cobrar":"pagar"} · {eurCob(yrows.filter(r=>est(r)==="no").reduce((s,r)=>s+totalConSigno(r),0))}€</span>}{yrows.some(r=>!r.linkFactura)&&<span style={{marginLeft:8,background:"#FFFFFF",color:"#B91C1C",borderRadius:99,padding:"1px 8px",fontSize:10,whiteSpace:"nowrap"}}>⚠️ {yrows.filter(r=>!r.linkFactura).length} sin PDF</span>}</span>
-              <div style={{display:"flex",gap:16,alignItems:"center"}}>
-                <span style={{color:"#FFFFFF99",fontSize:11,fontWeight:700}}>Base: {yBase.toFixed(0)}€ · Total: {yTotal.toFixed(0)}€</span>
-                <span style={{color:"#FFF",fontSize:14}}>{isOpen?"▲":"▼"}</span>
-              </div>
-            </div>
-            {isOpen&&(
-              <div style={{background:"#FFFFFF"}}>
-                {types.map(type=>{
-                  const trows = sortByRef(yrows.filter(r=>getRefType(r.ref)===type));
-                  const tBase = trows.reduce((s,r)=>{ const b=parseFloat(r.base)||0; return s+((r.ref||"").startsWith("FRC")&&r.frcSign==="-"?-b:b); },0);
-                  return(
-                    <div key={type}>
-                      <div style={{padding:"7px 16px",background:"#EDEBE8",borderBottom:"1px solid #E5E2DD",fontSize:10,fontWeight:700,color:"#6B665F",letterSpacing:"0.3px"}}>
-                        {type} — {trows.length} facturas · {tBase.toFixed(0)}€
-                      </div>
-                      <div style={{overflowX:"auto"}}>
-                        <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
-                          <THead cols={["Proyecto","Fecha","Base €","IVA","Total €",tipo==="ingresos"?"Nº Factura":"Concepto","Descripción / Cliente","PDF",tipo==="gastos"?"Pagado":"Cobrada","Reparto",""]} color={ac}/>
-                          <tbody>
-                            {trows.map((r,i)=>{
+      {/* Por año → trimestre → mes. Cada trimestre y cada año tienen su recuento y su libro */}
+      {(()=>{
+        const renderFila=(r,i)=>{
                               const proj=projects.find(p=>p.name===r.proyecto);
                               const hasReparto=r.reparto?.some(x=>parseFloat(x.importe)>0);
                               const sumaReparto=(r.reparto||[]).reduce((s,x)=>s+(parseFloat(x.importe)||0),0);
@@ -2780,6 +2758,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                       <div style={{fontSize:9,color:"#3D3A36",fontWeight:600,marginTop:2}}>↩️ rectificada por {pagoInfo.rectPor[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`].join(", ")}</div>
                                     )}
                                   </td>
+                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}><Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº factura" w="95px" bold/></td>}
                                   <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder="Ej: Proyecto · concepto" w="160px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
                                   <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
                                   <td style={{padding:"3px 5px",textAlign:"center"}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
@@ -2794,25 +2773,117 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                   <td style={{padding:"3px 5px"}}><DelBtn onClick={()=>del(r.id)}/></td>
                                 </tr>
                               );
-                            })}
-                          </tbody>
-                          <tfoot>
-                            <tr style={{background:acBg}}>
-                              <td colSpan={2} style={{padding:"5px 8px",fontWeight:700,fontSize:11,color:ac}}>TOTAL {type} {year}</td>
-                              <td style={{padding:"5px 8px",fontWeight:700,color:"#3D3A36"}}>{tBase.toFixed(2)}€</td>
-                              <td/><td colSpan={5}/>
-                            </tr>
-                          </tfoot>
-                        </table>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+};
+        const cols=["Proyecto","Fecha","Base €","IVA","Total €",tipo==="ingresos"?"Nº Factura":"Concepto",...(tipo==="gastos"?["Nº Factura"]:[]),"Descripción / Cliente","PDF",tipo==="gastos"?"Pagado":"Cobrada","Reparto",""];
+        const totF=r=>(isFRCNeg(r)?-1:1)*numE(r.total);
+        const resumen=lista=>{ const base=lista.reduce((s,r)=>s+signedBase(r),0), total=lista.reduce((s,r)=>s+totF(r),0); return {n:lista.length,base,iva:total-base,total}; };
+        const eur=v=>v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+"€";
+        const ordenar=arr=>[...arr].sort((x,y)=>bancoTs(x.fecha)-bancoTs(y.fecha)||getRefNum(x.ref)-getRefNum(y.ref));
+        const MES=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+        const currentYear=new Date().getFullYear();
+        const trimActual=Math.floor(new Date().getMonth()/3)+1;
+        const anos=[...new Set(rows.map(r=>fechaYM(r.fecha)?.y).filter(Boolean))].sort((x,y)=>y-x);
+        const sinFecha=rows.filter(r=>!fechaYM(r.fecha));
+        const btnLibro={background:"#FFFFFF",color:"#3D3A36",border:"1px solid #E5E2DD",borderRadius:7,padding:"4px 10px",fontSize:10.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"};
+        const tablaMes=(lista,key)=>(
+          <div key={key} style={{overflowX:"auto"}}>
+            <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+              <THead cols={cols} color={ac}/>
+              <tbody>{ordenar(lista).map(renderFila)}</tbody>
+            </table>
           </div>
         );
-      })}
+        const cajaResumen=(t,etq)=>(
+          <div style={{display:"flex",gap:14,flexWrap:"wrap",fontSize:11,color:"#3D3A36"}}>
+            <span>{etq}: <b>{t.n}</b> facturas</span>
+            <span>Base: <b>{eur(t.base)}</b></span>
+            <span>IVA: <b>{eur(t.iva)}</b></span>
+            <span>Total: <b style={{color:ac}}>{eur(t.total)}</b></span>
+          </div>
+        );
+        return(<>
+          {anos.map(year=>{
+            const yrows=rows.filter(r=>fechaYM(r.fecha)?.y===year);
+            const yt=resumen(yrows);
+            const yKey=String(year);
+            const isOpen=collapsed[yKey]===undefined?year===currentYear:!collapsed[yKey];
+            const pend=yrows.filter(r=>est(r)==="no");
+            return(
+              <div key={year} style={{marginBottom:12,borderRadius:12,overflow:"hidden",border:`1px solid ${ac}33`}}>
+                <div onClick={()=>setCollapsed(c=>({...c,[yKey]:isOpen}))}
+                  style={{background:ac,padding:"10px 16px",display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",flexWrap:"wrap",gap:"6px 12px"}}>
+                  <span style={{color:"#FFF",fontWeight:700,fontSize:13,fontFamily:FONT_TITULOS}}>{year} · {yrows.length} facturas{pend.length>0&&<span style={{marginLeft:8,background:"#F7F6F4",color:"#A8341F",borderRadius:99,padding:"1px 8px",fontSize:10,whiteSpace:"nowrap"}}>⏳ {pend.length} sin {tipo==="ingresos"?"cobrar":"pagar"} · {eurCob(pend.reduce((s,r)=>s+totalConSigno(r),0))}€</span>}{yrows.some(r=>!r.linkFactura)&&<span style={{marginLeft:8,background:"#FFFFFF",color:"#B91C1C",borderRadius:99,padding:"1px 8px",fontSize:10,whiteSpace:"nowrap"}}>⚠️ {yrows.filter(r=>!r.linkFactura).length} sin PDF</span>}</span>
+                  <div style={{display:"flex",gap:16,alignItems:"center"}}>
+                    <span style={{color:"#FFFFFFCC",fontSize:11,fontWeight:700}}>Base: {yt.base.toFixed(0)}€ · Total: {yt.total.toFixed(0)}€</span>
+                    <span style={{color:"#FFF",fontSize:14}}>{isOpen?"▲":"▼"}</span>
+                  </div>
+                </div>
+                {isOpen&&(
+                  <div style={{background:"#FFFFFF",padding:"10px 10px 4px"}}>
+                    {[1,2,3,4].map(q=>{
+                      const qrows=yrows.filter(r=>Math.floor((fechaYM(r.fecha).m-1)/3)+1===q);
+                      const qt=resumen(qrows);
+                      const qKey=`${year}-T${q}`;
+                      const qOpen=collapsed[qKey]===undefined?(year===currentYear&&q===trimActual):!collapsed[qKey];
+                      const meses=[3*q-2,3*q-1,3*q];
+                      return(
+                        <div key={q} style={{marginBottom:10,border:"1px solid #E5E2DD",borderRadius:10,overflow:"hidden"}}>
+                          <div onClick={()=>setCollapsed(c=>({...c,[qKey]:qOpen}))}
+                            style={{background:"#F2F0ED",padding:"9px 14px",display:"flex",justifyContent:"space-between",alignItems:"center",cursor:"pointer",flexWrap:"wrap",gap:"6px 12px"}}>
+                            <span style={{fontWeight:800,fontSize:12,color:"#171717",fontFamily:FONT_TITULOS}}>{q}º trimestre <span style={{fontWeight:500,color:"#6B665F"}}>· {meses.map(m=>MES[m-1]).join(", ")}</span></span>
+                            <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+                              <span style={{fontSize:11,color:"#3D3A36"}}>{qt.n} facturas · Base <b>{eur(qt.base)}</b> · Total <b style={{color:ac}}>{eur(qt.total)}</b></span>
+                              <button disabled={!qrows.length} onClick={e=>{ e.stopPropagation(); descargarLibroFacturas(tipo,facturas,year,q); }}
+                                style={{...btnLibro,opacity:qrows.length?1:.45,cursor:qrows.length?"pointer":"default"}}>⬇ Libro {q}T {year}</button>
+                              <span style={{fontSize:12,color:"#6B665F"}}>{qOpen?"▲":"▼"}</span>
+                            </div>
+                          </div>
+                          {qOpen&&(
+                            <div>
+                              {meses.map(m=>{
+                                const mrows=qrows.filter(r=>fechaYM(r.fecha).m===m);
+                                const mt=resumen(mrows);
+                                return(
+                                  <div key={m}>
+                                    <div style={{padding:"7px 14px",background:"#F7F6F4",borderTop:"1px solid #E5E2DD",borderBottom:"1px solid #E5E2DD",display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:6}}>
+                                      <span style={{fontSize:11,fontWeight:800,color:"#171717"}}>{MES[m-1]}</span>
+                                      <span style={{fontSize:10.5,color:"#6B665F"}}>{mrows.length?`${mt.n} facturas · Base ${eur(mt.base)} · IVA ${eur(mt.iva)} · Total ${eur(mt.total)}`:"Sin facturas"}</span>
+                                    </div>
+                                    {mrows.length>0&&tablaMes(mrows,m)}
+                                  </div>
+                                );
+                              })}
+                              <div style={{padding:"9px 14px",background:acBg,borderTop:`2px solid ${ac}`}}>
+                                {cajaResumen(qt,`TOTAL ${q}º TRIMESTRE`)}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                    <div style={{margin:"4px 0 8px",padding:"12px 14px",borderRadius:10,background:"#171717",display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:10}}>
+                      <div style={{display:"flex",gap:14,flexWrap:"wrap",fontSize:11.5,color:"#FFFFFF"}}>
+                        <span style={{fontWeight:800,fontFamily:FONT_TITULOS}}>TOTAL AÑO {year}</span>
+                        <span>{yt.n} facturas</span>
+                        <span>Base: <b>{eur(yt.base)}</b></span>
+                        <span>IVA: <b>{eur(yt.iva)}</b></span>
+                        <span>Total: <b>{eur(yt.total)}</b></span>
+                      </div>
+                      <button onClick={()=>descargarLibroFacturas(tipo,facturas,year)} style={btnLibro}>⬇ Libro anual {year}</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          {sinFecha.length>0&&(
+            <div style={{marginBottom:12,borderRadius:12,overflow:"hidden",border:"1px solid #F5C2C2"}}>
+              <div style={{background:"#FDECEC",padding:"9px 14px",fontSize:12,fontWeight:700,color:"#B91C1C"}}>⚠️ Sin fecha · {sinFecha.length} facturas — ponles fecha para que entren en su trimestre</div>
+              {tablaMes(sinFecha,"sf")}
+            </div>
+          )}
+        </>);
+      })()}
 
       {/* Modal aprobación */}
       {aprobarModal&&<AprobarFacturaModal
@@ -2828,6 +2899,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
           sb.from("facturas").update({
             estado:"aprobada",
             ref: aprobada.ref||"",
+            num_factura: aprobada.num_factura||"",
             link_factura: aprobada.linkFactura||"",
           }).eq("id",aprobarModal.id).then(({error})=>{
             if(error) console.error("Error aprobando factura",error);
@@ -3893,7 +3965,7 @@ function descargarInformeHTML(title, body){
   table{width:100%;border-collapse:collapse;margin-bottom:16px;font-size:11px}
   th{background:#2C323C;color:#FFF;padding:6px 10px;text-align:left;font-weight:600;font-size:10px;letter-spacing:0.3px;text-transform:uppercase}
   td{padding:6px 10px;border-bottom:1px solid #F2F0EB}
-  tr:nth-child(even) td{background:#38321E}
+  tr:nth-child(even) td{background:#FAF9F7}
   .total td{font-weight:800;background:#F2F0ED!important;border-top:2px solid #1C1C1E}
   .kpi{display:inline-block;margin:0 16px 16px 0;background:#F7F6F4;border:1px solid #E5E2DD;border-radius:8px;padding:10px 16px;min-width:120px}
   .kpi-label{font-size:9px;color:#8A847C;text-transform:uppercase;letter-spacing:0.3px;margin-bottom:4px}
@@ -3914,32 +3986,55 @@ ${body}
 }
 const _f2=n=>(parseFloat(n)||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
 const _esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-// Libro de facturas emitidas (tipo "ingresos") o recibidas (tipo "gastos"). year = número o "todos"
-function descargarLibroFacturas(tipo, lista, year){
+// Libro de facturas emitidas (tipo "ingresos") o recibidas (tipo "gastos").
+// year = número o "todos"; trimestre = 1..4 (libro de ese trimestre) o vacío (libro de todo el año)
+// Va mes a mes con su subtotal, y al final el recuento por trimestre y el total.
+function descargarLibroFacturas(tipo, lista, year, trimestre){
   const emit=tipo==="ingresos";
-  const sel=(lista||[]).filter(r=>year==="todos"||fechaYM(r.fecha)?.y===+year);
+  const MES=["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+  const trimDe=m=>Math.floor((m-1)/3)+1;
+  const sel=(lista||[]).filter(r=>{ const ym=fechaYM(r.fecha); if(year==="todos") return true; if(!ym||ym.y!==+year) return false; return !trimestre||trimDe(ym.m)===+trimestre; });
   const ts=r=>{ const ym=fechaYM(r.fecha); return ym?ym.y*10000+ym.m*100+(parseInt(String(r.fecha).split(/[\/\-.]/)[String(r.fecha).includes('-')?2:0])||0):0; };
   const num=r=>{ const m=(r.ref||'').match(/(\d+)$/); return m?parseInt(m[1]):9999; };
-  const sorted=[...sel].sort((a,b)=>emit?((fechaYM(a.fecha)?.y||0)-(fechaYM(b.fecha)?.y||0)||num(a)-num(b)):(ts(a)-ts(b)||num(a)-num(b)));
-  const base=r=>signedBase(r), tot=r=>totalFirmado(r), cuota=r=>tot(r)-base(r);
-  const sum=fn=>sorted.reduce((s,r)=>s+fn(r),0);
-  const titulo=`Libro de Facturas ${emit?'Emitidas':'Recibidas'} ${year==="todos"?'(todos los años)':year}`;
-  const rows=sorted.map(r=>`<tr>
-    <td>${_esc(r.ref||'—')}</td><td>${_esc(r.fecha||'—')}</td><td>${_esc(r.descripcion||'—')}</td>
+  const sorted=[...sel].sort((a,b)=>ts(a)-ts(b)||num(a)-num(b));
+  const base=r=>signedBase(r), tot=r=>(isFRCNeg(r)?-1:1)*numE(r.total), cuota=r=>tot(r)-base(r);
+  const sumL=(l,fn)=>l.reduce((s,r)=>s+fn(r),0);
+  const periodo=year==="todos"?'(todos los años)':trimestre?`${trimestre}º trimestre ${year}`:`año ${year}`;
+  const titulo=`Libro de Facturas ${emit?'Emitidas':'Recibidas'} ${periodo}`;
+  const nCols=emit?9:10;
+  const fila=r=>`<tr>
+    <td>${_esc(r.ref||'—')}</td>${emit?'':`<td>${_esc(r.num_factura||'—')}</td>`}<td>${_esc(r.fecha||'—')}</td><td>${_esc(r.descripcion||'—')}</td>
     <td>${_esc(r.proyecto||'—')}</td><td style="text-align:right">${_f2(base(r))}€</td>
     <td style="text-align:right">${_esc(r.iva||'—')}</td><td style="text-align:right">${_f2(cuota(r))}€</td><td style="text-align:right">${_f2(tot(r))}€</td>
     <td style="text-align:center">${r.pagado?'✓':'—'}</td>
-  </tr>`).join('');
+  </tr>`;
+  const subtotal=(l,etq)=>`<tr class="total"><td colspan="${emit?4:5}">${etq} · ${l.length} facturas</td><td style="text-align:right">${_f2(sumL(l,base))}€</td><td></td><td style="text-align:right">${_f2(sumL(l,cuota))}€</td><td style="text-align:right">${_f2(sumL(l,tot))}€</td><td></td></tr>`;
+  // Bloques por mes (año + mes)
+  const grupos=[]; const idx={};
+  sorted.forEach(r=>{ const ym=fechaYM(r.fecha); const k=ym?`${ym.y}-${ym.m}`:'sf'; if(!(k in idx)){ idx[k]=grupos.length; grupos.push({k,ym,rows:[]}); } grupos[idx[k]].rows.push(r); });
+  const cuerpo=grupos.map(g=>`<tr><td colspan="${nCols}" style="background:#EDEBE8;font-weight:800;font-size:11px">${g.ym?`${MES[g.ym.m-1]} ${g.ym.y}`:'Sin fecha'}</td></tr>`+g.rows.map(fila).join('')+subtotal(g.rows,`Total ${g.ym?MES[g.ym.m-1]:'sin fecha'}`)).join('');
+  // Recuento por trimestre (en el libro anual) o por mes (en el de trimestre)
+  let recuento='';
+  if(year!=="todos"){
+    const filasR=trimestre
+      ? [0,1,2].map(i=>{ const m=3*trimestre-2+i; const l=sorted.filter(r=>fechaYM(r.fecha)?.m===m); return [MES[m-1],l]; })
+      : [1,2,3,4].map(q=>[`${q}º trimestre`,sorted.filter(r=>{ const ym=fechaYM(r.fecha); return ym&&trimDe(ym.m)===q; })]);
+    recuento=`<h2>Recuento ${trimestre?'por meses':'por trimestres'}</h2>
+    <table><thead><tr><th>${trimestre?'Mes':'Trimestre'}</th><th>Facturas</th><th>Base €</th><th>Cuota IVA €</th><th>Total €</th></tr></thead><tbody>
+    ${filasR.map(([n,l])=>`<tr><td>${n}</td><td>${l.length}</td><td style="text-align:right">${_f2(sumL(l,base))}€</td><td style="text-align:right">${_f2(sumL(l,cuota))}€</td><td style="text-align:right">${_f2(sumL(l,tot))}€</td></tr>`).join('')}
+    </tbody><tfoot><tr class="total"><td>TOTAL ${trimestre?`${trimestre}º TRIMESTRE`:`AÑO ${year}`}</td><td>${sorted.length}</td><td style="text-align:right">${_f2(sumL(sorted,base))}€</td><td style="text-align:right">${_f2(sumL(sorted,cuota))}€</td><td style="text-align:right">${_f2(sumL(sorted,tot))}€</td></tr></tfoot></table>`;
+  }
   descargarInformeHTML(titulo,`
     <div class="kpi"><div class="kpi-label">Facturas</div><div class="kpi-val">${sorted.length}</div></div>
-    <div class="kpi"><div class="kpi-label">Base imponible</div><div class="kpi-val">${_f2(sum(base))}€</div></div>
-    <div class="kpi"><div class="kpi-label">IVA ${emit?'repercutido':'soportado'}</div><div class="kpi-val">${_f2(sum(cuota))}€</div></div>
+    <div class="kpi"><div class="kpi-label">Base imponible</div><div class="kpi-val">${_f2(sumL(sorted,base))}€</div></div>
+    <div class="kpi"><div class="kpi-label">IVA ${emit?'repercutido':'soportado'}</div><div class="kpi-val">${_f2(sumL(sorted,cuota))}€</div></div>
+    <div class="kpi"><div class="kpi-label">Total</div><div class="kpi-val">${_f2(sumL(sorted,tot))}€</div></div>
     <div class="kpi"><div class="kpi-label">${emit?'Cobradas':'Pagadas'}</div><div class="kpi-val">${sorted.filter(r=>r.pagado).length}</div></div>
-    <div class="kpi"><div class="kpi-label">Pendientes</div><div class="kpi-val">${sorted.filter(r=>!r.pagado).length}</div></div>
+    ${recuento}
     <h2>Detalle de facturas ${emit?'emitidas':'recibidas'}</h2>
-    <table><thead><tr><th>Referencia</th><th>Fecha</th><th>${emit?'Cliente':'Proveedor'} / Descripción</th><th>Proyecto</th><th>Base €</th><th>IVA</th><th>Cuota IVA €</th><th>Total €</th><th>${emit?'Cobrada':'Pagada'}</th></tr></thead>
-    <tbody>${rows}</tbody>
-    <tfoot><tr class="total"><td colspan="4">TOTAL</td><td style="text-align:right">${_f2(sum(base))}€</td><td></td><td style="text-align:right">${_f2(sum(cuota))}€</td><td style="text-align:right">${_f2(sum(tot))}€</td><td></td></tr></tfoot>
+    <table><thead><tr><th>${emit?'Nº factura':'Concepto'}</th>${emit?'':'<th>Nº factura</th>'}<th>Fecha</th><th>${emit?'Cliente':'Proveedor'} / Descripción</th><th>Proyecto</th><th>Base €</th><th>IVA</th><th>Cuota IVA €</th><th>Total €</th><th>${emit?'Cobrada':'Pagada'}</th></tr></thead>
+    <tbody>${cuerpo}</tbody>
+    <tfoot>${subtotal(sorted,`TOTAL ${trimestre?`${trimestre}º TRIMESTRE ${year}`:year==="todos"?'':`AÑO ${year}`}`.trim())}</tfoot>
     </table>`);
 }
 function descargarLibroHojas(hojas, year){
@@ -11746,7 +11841,8 @@ export default function Dashboard(){
         base:r.base||"", iva:r.iva||"", total:r.total||"", ref:r.ref||"",
         descripcion:r.descripcion||"", link_factura:r.linkFactura||r.link_factura||"",
         reparto:JSON.stringify(r.reparto||[]), pagado:r.pagado||false,
-        frc_sign:r.frcSign||r.frc_sign||"+", estado:"aprobada", es_ingreso:!!r.es_ingreso
+        frc_sign:r.frcSign||r.frc_sign||"+", estado:"aprobada", es_ingreso:!!r.es_ingreso,
+        num_factura:r.num_factura||""
       }));
       if(deleted.length) sb.from("facturas").delete().in("id",deleted.map(r=>r.id)).then(({error})=>{if(error)console.error("❌ facturas delete",error);});
       if(upserted.length) sb.from("facturas").upsert(upserted).then(({error})=>{if(error)console.error("❌ facturas upsert ingreso",error);else console.log("✅ facturas ingreso guardado",upserted.length,"filas");});
@@ -11763,7 +11859,8 @@ export default function Dashboard(){
         base:r.base||"", iva:r.iva||"", total:r.total||"", ref:r.ref||"",
         descripcion:r.descripcion||"", link_factura:r.linkFactura||r.link_factura||"",
         reparto:JSON.stringify(r.reparto||[]), pagado:r.pagado||false,
-        frc_sign:r.frcSign||r.frc_sign||"+", estado:"aprobada", es_ingreso:!!r.es_ingreso
+        frc_sign:r.frcSign||r.frc_sign||"+", estado:"aprobada", es_ingreso:!!r.es_ingreso,
+        num_factura:r.num_factura||""
       }));
       if(deleted.length) sb.from("facturas").delete().in("id",deleted.map(r=>r.id)).then(({error})=>{if(error)console.error("❌ facturas delete",error);});
       if(upserted.length) sb.from("facturas").upsert(upserted).then(({error})=>{if(error)console.error("❌ facturas upsert gasto",error);else console.log("✅ facturas gasto guardado",upserted.length,"filas");});
