@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-4",
+    fecha: "01/12/2026",
+    titulo: "❌ Hojas de gastos rechazadas: motivo y corrección",
+    cambios: [
+      "Cuando la líder financiera rechaza una hoja de gastos, tiene que escribir el motivo. Ese motivo sale en la hoja rechazada y a quien la envió le llega un aviso.",
+      "Las hojas rechazadas tienen el botón «✏️ Corregir y volver a enviar»: se abre la hoja con todo lo que tenía (días, gastos, tickets…), corriges lo que haga falta y pulsas «🔁 Volver a enviar». No hay que empezar de cero.",
+      "Al reenviarla vuelve a Pendientes marcada como «🔁 Corregida y reenviada», con el motivo del rechazo anterior a la vista.",
+    ],
+  },
+  {
     id: "2026-12-01-3",
     fecha: "01/12/2026",
     titulo: "🧾 Facturas por trimestres y libros",

@@ -2954,7 +2954,14 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
 function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTickets,delTicket,totalCat,totalDia,totalGeneral,enviando,guardando,onCancel,onSubmit,onGuardar,projects}){
     return(
       <div style={{background:"#FFFFFF",border:"2px solid #171717",borderRadius:16,padding:"24px",marginBottom:20}}>
-        <div style={{fontWeight:800,fontSize:15,color:"#171717",marginBottom:form._borradorId?4:16,fontFamily:FONT_TITULOS}}>{form._borradorId?"📝 Hoja de gastos guardada":"📋 Nueva hoja de gastos"}</div>
+        <div style={{fontWeight:800,fontSize:15,color:"#171717",marginBottom:(form._borradorId||form._reenvioId)?4:16,fontFamily:FONT_TITULOS}}>{form._reenvioId?"✏️ Corregir hoja rechazada":form._borradorId?"📝 Hoja de gastos guardada":"📋 Nueva hoja de gastos"}</div>
+        {form._reenvioId&&(
+          <div style={{background:"#FDECEC",border:"1px solid #F5C2C2",borderRadius:10,padding:"10px 14px",marginBottom:16}}>
+            <div style={{fontSize:10,fontWeight:800,color:"#B91C1C",marginBottom:3}}>❌ MOTIVO DEL RECHAZO</div>
+            <div style={{fontSize:12,color:"#171717",whiteSpace:"pre-wrap"}}>{form._motivo||"Sin motivo indicado"}</div>
+            <div style={{fontSize:10.5,color:"#6B665F",marginTop:6}}>Corrige lo que haga falta y pulsa 🔁 Volver a enviar. Se envía la misma hoja otra vez a la líder financiera, sin empezar de cero.</div>
+          </div>
+        )}
         {form._borradorId&&<div style={{fontSize:11,color:"#6B665F",marginBottom:16}}>Ve añadiendo los gastos del mes y pulsa 💾 Guardar. Cuando acabe el mes, pulsa ✅ Generar y enviar para que la líder financiera la apruebe.</div>}
 
         {/* Datos generales */}
@@ -3148,13 +3155,13 @@ function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTick
               style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:8,padding:"8px 16px",fontSize:11,cursor:"pointer",fontFamily:"inherit",color:"#6B665F"}}>
               Cancelar
             </button>
-            <button onClick={onGuardar} disabled={enviando||guardando} title="Guarda la hoja sin enviarla para seguir añadiendo gastos durante el mes"
+            {!form._reenvioId&&<button onClick={onGuardar} disabled={enviando||guardando} title="Guarda la hoja sin enviarla para seguir añadiendo gastos durante el mes"
               style={{background:"#FFFFFF",color:"#171717",border:"1.5px solid #171717",borderRadius:8,padding:"8px 16px",fontSize:11,fontWeight:700,cursor:(enviando||guardando)?"not-allowed":"pointer",fontFamily:"inherit",opacity:guardando?.7:1}}>
               {guardando?"⏳ Guardando...":"💾 Guardar"}
-            </button>
+            </button>}
             <button onClick={onSubmit} disabled={enviando||guardando}
               style={{background:"#D3CFC9",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:11,fontWeight:700,cursor:enviando?"not-allowed":"pointer",fontFamily:"inherit",opacity:enviando?.7:1}}>
-              {enviando?"⏳ Generando...":"✅ Generar y enviar"}
+              {enviando?"⏳ Generando...":form._reenvioId?"🔁 Volver a enviar":"✅ Generar y enviar"}
             </button>
           </div>
           </div>
@@ -3163,8 +3170,10 @@ function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTick
     );
   }
 
-function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstadoBadge, enListado, onAñadir}){
+function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstadoBadge, enListado, onAñadir, puedeCorregir, onCorregir}){
   const [open,setOpen]=useState(false);
+  const [rechazando,setRechazando]=useState(false);
+  const [motivo,setMotivo]=useState("");
   const fecha=s.created_at?new Date(s.created_at).toLocaleDateString("es-ES"):"—";
   let datos={};
   try{ datos=JSON.parse(s.datos||"{}"); }catch(e){}
@@ -3184,9 +3193,26 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
         {enListado==="no"&&(unlocked
           ?<button onClick={e=>{e.stopPropagation();onAñadir();}} style={{background:"#F7F6F4",border:"1px solid #E5E2DD",color:"#A8341F",borderRadius:7,padding:"4px 10px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>➕ Añadir a hojas de gasto</button>
           :<span style={{fontSize:10,color:"#A8341F",fontWeight:600}}>⚠️ Falta añadirla al listado</span>)}
+        {s.estado==="pendiente"&&s.reenviada_at&&<span style={{fontSize:10,color:"#3D3A36",fontWeight:700}}>🔁 Corregida y reenviada</span>}
         {renderEstadoBadge(s.estado)}
         <span style={{fontSize:12,color:"#7F7973"}}>{open?"▲":"▼"}</span>
       </div>
+      {s.motivo_rechazo&&(s.estado==="rechazada"||s.estado==="pendiente")&&(
+        <div style={{margin:"0 16px 12px",background:s.estado==="rechazada"?"#FDECEC":"#F7F6F4",border:`1px solid ${s.estado==="rechazada"?"#F5C2C2":"#E5E2DD"}`,borderRadius:9,padding:"8px 12px",display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+          <div style={{flex:"1 1 220px",minWidth:0}}>
+            <div style={{fontSize:9.5,fontWeight:800,color:s.estado==="rechazada"?"#B91C1C":"#6B665F"}}>{s.estado==="rechazada"?"❌ MOTIVO DEL RECHAZO":"MOTIVO DEL RECHAZO ANTERIOR"}</div>
+            <div style={{fontSize:11.5,color:"#171717",whiteSpace:"pre-wrap"}}>{s.motivo_rechazo}</div>
+          </div>
+          {s.estado==="rechazada"&&puedeCorregir&&(
+            <button onClick={e=>{e.stopPropagation();onCorregir();}} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:7,padding:"6px 12px",fontSize:10.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>✏️ Corregir y volver a enviar</button>
+          )}
+        </div>
+      )}
+      {!s.motivo_rechazo&&s.estado==="rechazada"&&puedeCorregir&&(
+        <div style={{margin:"0 16px 12px"}}>
+          <button onClick={e=>{e.stopPropagation();onCorregir();}} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:7,padding:"6px 12px",fontSize:10.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>✏️ Corregir y volver a enviar</button>
+        </div>
+      )}
       {open&&(
         <div style={{borderTop:"1px solid #E5E2DD",padding:"12px 16px"}}>
           {datos.tickets&&datos.tickets.length>0&&(
@@ -3250,7 +3276,7 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
                   style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",fontFamily:"inherit",color:"#059669",fontWeight:700}}>
                   ✅ Aprobar
                 </button>
-                <button onClick={()=>cambiarEstado(s.id,"rechazada")}
+                <button onClick={()=>setRechazando(v=>!v)}
                   style={{background:"#FDECEC",border:"1px solid #F5C2C2",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",fontFamily:"inherit",color:"#B91C1C",fontWeight:700}}>
                   ❌ Rechazar
                 </button>
@@ -3263,6 +3289,18 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
               </button>
             )}
           </div>
+          {rechazando&&unlocked&&s.estado==="pendiente"&&(
+            <div style={{marginTop:12,background:"#FDECEC",border:"1px solid #F5C2C2",borderRadius:10,padding:"12px 14px"}}>
+              <div style={{fontSize:11,fontWeight:700,color:"#B91C1C",marginBottom:6}}>¿Por qué la rechazas? (lo verá la persona que la envió)</div>
+              <textarea autoFocus value={motivo} onChange={e=>setMotivo(e.target.value)} placeholder="Ej: falta el ticket del peaje del día 12 / el importe de km no cuadra con los kilómetros…"
+                style={{width:"100%",minHeight:70,border:"1.5px solid #F5C2C2",borderRadius:8,padding:"8px 10px",fontSize:12,fontFamily:"inherit",resize:"vertical",boxSizing:"border-box",outline:"none",background:"#FFFFFF"}}/>
+              <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:8}}>
+                <button onClick={()=>{setRechazando(false);setMotivo("");}} style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:7,padding:"6px 12px",fontSize:11,cursor:"pointer",fontFamily:"inherit",color:"#6B665F"}}>Cancelar</button>
+                <button disabled={!motivo.trim()} onClick={async()=>{ const ok=await cambiarEstado(s.id,"rechazada",motivo.trim()); if(ok!==false){ setRechazando(false); setMotivo(""); } }}
+                  style={{background:motivo.trim()?"#B91C1C":"#D3CFC9",color:"#FFF",border:"none",borderRadius:7,padding:"6px 14px",fontSize:11,fontWeight:700,cursor:motivo.trim()?"pointer":"not-allowed",fontFamily:"inherit"}}>❌ Rechazar con este motivo</button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -3344,6 +3382,14 @@ function SolicitudHojaGasto({projects, unlocked, hojas, setHojas}){
     return lista;
   }
   function nuevaHoja(){ setForm(FORM_VACIO); setShowForm(true); }
+  // Hoja rechazada: se abre con todo lo que tenía para corregirla y volver a enviarla
+  function puedeCorregir(s){ const d=datosSolicitud(s); return esFinanzas()||(!!perfil.nombre&&(s.autor||d.nombre)===perfil.nombre); }
+  function corregirRechazada(s){
+    const {html,total,hoja_id,...d}=datosSolicitud(s);
+    setForm({...FORM_VACIO,...d,tickets:(d.tickets||[]).map(t=>({...t,preview:t.url})),_reenvioId:s.id,_reenvioArchivo:s.nombre_archivo,_motivo:s.motivo_rechazo||""});
+    setShowForm(true);
+    window.scrollTo({top:0,behavior:"smooth"});
+  }
   function abrirBorrador(b){
     const d=b.datos||{};
     setForm({...FORM_VACIO,...d,tickets:(d.tickets||[]).map(t=>({...t,preview:t.url})),_borradorId:b.id});
@@ -3601,13 +3647,26 @@ ${form.tickets&&form.tickets.length>0?`
 
       // Subir tickets/fotos (los de una hoja guardada ya están subidos)
       const ticketsUrls = await subirTickets(ts);
-      const {_borradorId, ...formSinBorrador} = form;
+      const {_borradorId, _reenvioId, _reenvioArchivo, _motivo, ...formSinBorrador} = form;
+      const datosJson = JSON.stringify({...formSinBorrador,tickets:ticketsUrls,total:grandTotal,html});
+
+      if(_reenvioId){
+        // Hoja rechazada y corregida: se vuelve a enviar la MISMA solicitud (vuelve a pendiente)
+        const {error:rErr}=await sb.rpc("reenviar_hoja_gasto",{p_id:_reenvioId,p_datos:datosJson,p_nombre_archivo:nombreArchivo});
+        if(rErr){ console.warn("Error reenviando:",rErr.message); throw new Error("No se ha podido volver a enviar la hoja: "+rErr.message); }
+        setSolicitudes(prev=>prev.map(x=>x.id===_reenvioId?{...x,datos:datosJson,nombre_archivo:nombreArchivo,estado:"pendiente",reenviada_at:new Date().toISOString()}:x));
+        alert("🔁 Hoja corregida y enviada otra vez a la líder financiera. Se ha abierto una nueva pestaña para imprimir o guardar como PDF.");
+        setForm(FORM_VACIO);
+        setShowForm(false);
+        setEnviando(false);
+        return;
+      }
 
       // Guardar BD — incluir el HTML en datos para poder abrirlo sin pasar por Storage
       const {error:dbErr}=await sb.from("solicitudes_hoja_gasto").insert({
         nombre_archivo: nombreArchivo, url: xlsxUrl, path: xlsxPath,
         estado: "pendiente",
-        datos: JSON.stringify({...formSinBorrador,tickets:ticketsUrls,total:grandTotal,html}),
+        datos: datosJson,
       });
       if(dbErr){ console.warn("Error guardando BD:",dbErr.message); throw new Error("No se ha podido enviar la hoja: "+dbErr.message); }
       // Ya enviada: la hoja guardada deja de estar en borradores
@@ -3621,13 +3680,14 @@ ${form.tickets&&form.tickets.length>0?`
   }
 
 
-  async function cambiarEstado(id, estado){
-    const {data:cambiadas,error}=await sb.from("solicitudes_hoja_gasto").update({estado}).eq("id",id).select("id");
-    if(error||!cambiadas?.length){ console.error("❌ cambiar estado solicitud",error); if(error?.code!=="42501") alert("No se ha podido guardar el cambio. Recarga la página e inténtalo otra vez."); return; }
-    setSolicitudes(prev=>prev.map(s=>s.id===id?{...s,estado}:s));
+  async function cambiarEstado(id, estado, motivo){
+    const cambios=estado==="rechazada"?{estado,motivo_rechazo:motivo||null,rechazada_at:new Date().toISOString()}:{estado};
+    const {data:cambiadas,error}=await sb.from("solicitudes_hoja_gasto").update(cambios).eq("id",id).select("id");
+    if(error||!cambiadas?.length){ console.error("❌ cambiar estado solicitud",error); if(error?.code!=="42501") alert("No se ha podido guardar el cambio. Recarga la página e inténtalo otra vez."); return false; }
+    setSolicitudes(prev=>prev.map(s=>s.id===id?{...s,...cambios}:s));
     // Al aprobarla, se añade sola al listado de hojas de gasto del dashboard
     // Al aprobarla se avisa a todo el equipo con una notificación (una sola vez por hoja)
-    if(estado==="aprobada") sb.auth.getSession().then(({data})=>fetch(`/api/aviso-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
+    if(estado==="aprobada"||estado==="rechazada") sb.auth.getSession().then(({data})=>fetch(`/api/aviso-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
       .then(r=>r?.json?.()).then(r=>console.log("📣 aviso hoja aprobada",r)).catch(e=>console.error("❌ aviso hoja",e));
     // Al aprobarla se guarda también en el Drive del equipo (FINANZAS / Hoja de Gastos / año), una sola vez
     if(estado==="aprobada") sb.auth.getSession().then(({data})=>fetch(`/api/drive-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
@@ -3698,6 +3758,7 @@ ${form.tickets&&form.tickets.length>0?`
 
   function renderTarjetaSolicitud(s){
     return <TarjetaSolicitudCard key={s.id} s={s} unlocked={unlocked} cambiarEstado={cambiarEstado} eliminar={eliminar} renderEstadoBadge={renderEstadoBadge}
+      puedeCorregir={puedeCorregir(s)} onCorregir={()=>corregirRechazada(s)}
       enListado={s.estado==="aprobada"?estadoListado(s):null} onAñadir={()=>añadirAHojas(s)}/>;
   }
 

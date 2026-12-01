@@ -1,4 +1,5 @@
 // Aviso a TODO el equipo cuando la líder financiera (o un admin) aprueba una hoja de gastos.
+// Si la rechaza, se avisa solo a la persona que la envió, con el motivo del rechazo.
 // Lo llama la app justo después de aprobarla: POST /api/aviso-hoja?id=<id de la solicitud>
 // con la sesión de quien aprueba. Se comprueba aquí que esa persona puede aprobar (admin o
 // perfiles.finanzas) y que la hoja está de verdad aprobada; cada hoja se avisa una sola vez.
@@ -36,7 +37,8 @@ export default async function handler(req, res) {
     // La hoja tiene que existir y estar aprobada
     const id = parseInt(req.query?.id, 10);
     if (!id) return res.status(400).json({ error: "Falta el id" });
-    const [hoja] = await sb(`solicitudes_hoja_gasto?select=id,estado,datos&id=eq.${id}`);
+    const [hoja] = await sb(`solicitudes_hoja_gasto?select=id,estado,datos,autor,motivo_rechazo,rechazada_at&id=eq.${id}`);
+    if (hoja && hoja.estado === "rechazada") return avisarRechazo(res, hoja, yo);
     if (!hoja || hoja.estado !== "aprobada") return res.status(409).json({ error: "La hoja no está aprobada" });
 
     // Una sola vez por hoja (si se pulsa dos veces o se aprueba desde dos sitios no se repite)
@@ -72,4 +74,28 @@ export default async function handler(req, res) {
     console.error(e);
     return res.status(500).json({ error: e.message });
   }
+}
+
+// Rechazada: aviso solo a quien la envió (una vez por cada rechazo)
+async function avisarRechazo(res, hoja, yo) {
+  let d = {}; try { d = JSON.parse(hoja.datos || "{}"); } catch {}
+  const autor = hoja.autor || d.nombre;
+  if (!autor) return res.status(200).json({ enviado: 0, motivo: "Sin autor" });
+  const marca = await sb("audit_progress?on_conflict=key", {
+    method: "POST",
+    headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
+    body: JSON.stringify({ key: `aviso_hoja_rech|${hoja.id}|${hoja.rechazada_at || ""}`, val: { por: yo.nombre, cuando: new Date().toISOString() } }),
+  });
+  if (!marca?.length) return res.status(200).json({ enviado: 0, motivo: "Ya se avisó de este rechazo" });
+  const body = `${nombreCorto(yo.nombre)} ha rechazado tu hoja de gastos (${eur(d.total)}). Motivo: ${hoja.motivo_rechazo || "—"}. Puedes corregirla y volver a enviarla.`;
+  const subs = await sb(`push_suscripciones?select=endpoint,persona,sub&persona=eq.${encodeURIComponent(autor)}`);
+  let ok = 0;
+  await Promise.all(subs.map(async s => {
+    try { await webpush.sendNotification(s.sub, JSON.stringify({ title: "KEIA · Hoja de gastos rechazada ❌", body, url: "/?tab=finanzas", tag: `hoja-rech-${hoja.id}` }), { TTL: 24 * 3600 }); ok++; }
+    catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) await sb(`push_suscripciones?endpoint=eq.${encodeURIComponent(s.endpoint)}`, { method: "DELETE" }).catch(() => {});
+      else console.error("push rechazo", s.persona, e.statusCode, e.body);
+    }
+  }));
+  return res.status(200).json({ enviado: ok, de: subs.length });
 }
