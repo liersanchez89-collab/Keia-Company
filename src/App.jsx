@@ -3557,6 +3557,9 @@ ${form.tickets&&form.tickets.length>0?`
     // Al aprobarla se avisa a todo el equipo con una notificación (una sola vez por hoja)
     if(estado==="aprobada") sb.auth.getSession().then(({data})=>fetch(`/api/aviso-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
       .then(r=>r?.json?.()).then(r=>console.log("📣 aviso hoja aprobada",r)).catch(e=>console.error("❌ aviso hoja",e));
+    // Al aprobarla se guarda también en el Drive del equipo (FINANZAS / Hoja de Gastos / año), una sola vez
+    if(estado==="aprobada") sb.auth.getSession().then(({data})=>fetch(`/api/drive-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
+      .then(r=>r?.json?.()).then(r=>console.log("📁 hoja en Drive",r)).catch(e=>console.error("❌ hoja a Drive",e));
     if(estado==="aprobada"){ const s=solicitudes.find(x=>x.id===id); if(s&&!datosSolicitud(s).hoja_id){ procesadas.current.add(s.id); const igual=hojaParecida(s); if(igual) guardarEnlace(s,igual.id); else añadirAHojas(s); } }
   }
 

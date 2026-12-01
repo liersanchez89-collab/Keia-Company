@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-2",
+    fecha: "01/12/2026",
+    titulo: "📁 Hojas de gastos también en Drive",
+    cambios: [
+      "Cuando la líder financiera aprueba una hoja de gastos, se guarda sola en el Drive del equipo: FINANZAS › Hoja de Gastos › año, en una carpeta con el nombre de la persona, la fecha y el total. Dentro va la hoja en PDF y todos los tickets.",
+    ],
+  },
+  {
     id: "2026-12-01-1",
     fecha: "01/12/2026",
     titulo: "📁 Facturas también en Drive",
