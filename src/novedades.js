@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-8",
+    fecha: "01/12/2026",
+    titulo: "Intro al abrir la app",
+    cambios: [
+      "La intro que salía al abrir la app ya no sale (era una prueba). La app se abre directamente como antes.",
+    ],
+  },
+  {
     id: "2026-12-01-7",
     fecha: "01/12/2026",
     titulo: "🔥 Nueva intro al abrir la app",

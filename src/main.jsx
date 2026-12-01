@@ -7,9 +7,9 @@ import Intro from './Intro.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <Intro />
     <ErrorBoundary>
       <AuthGate>
+        <Intro />
         <App />
       </AuthGate>
     </ErrorBoundary>
