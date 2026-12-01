@@ -188,6 +188,10 @@ async function fetchHoursPerUserPerProject(startDate, endDate){
 const parseDD = f => { if(!f) return 0; const [d,m,y]=f.split('/'); return new Date(y,m-1,d).getTime(); };
 const toDateInput = f => { if(!f) return ""; const p=f.split('/'); return p.length===3?`${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`:""; };
 const fromDateInput = v => { if(!v) return ""; const p=v.split('-'); return p.length===3?`${p[2]}/${p[1]}/${p[0]}`:""; };
+// Fila de customers (tiempo real) con la misma forma que rowsToByMember
+function cvDesdeFila(r){ return {...r,companeros:typeof r.companeros==="string"?JSON.parse(r.companeros||"[]"):r.companeros||[],linkedFrom:r.linked_from||null,linkedOwner:r.linked_owner||null}; }
+// Fecha "DD/MM/AAAA" de una factura → timestamp (para ordenar)
+function fechaFacTs(f){ if(!f) return 0; const [d,m,y]=String(f).split('/'); return new Date(y,m-1,d).getTime()||0; }
 function rowsToByMember(rows){ return INIT_MEMBERS.reduce((a,m)=>({...a,[m.name]:rows.filter(r=>r.member===m.name).map(r=>({...r,id:r.id,companeros:typeof r.companeros==="string"?JSON.parse(r.companeros||"[]"):r.companeros||[],linkedFrom:r.linked_from||null,linkedOwner:r.linked_owner||null})).sort((a,b)=>parseDD(a.fecha)-parseDD(b.fecha))}),{}); }
 // Convert flat DB rows → CRM shape { project: { g1:{name,rows}, g2:{name,rows} } }
 function rowsToCRM(rows, projects){
@@ -11747,14 +11751,14 @@ export default function Dashboard(){
           window.dispatchEvent(new CustomEvent("blesk:factura_pendiente",{detail:r}));
           return;
         }
-        if(r.tipo==="ingreso") setIngRaw(prev=>prev.find(x=>x.id===r.id)?prev:[...prev,r].sort((a,b)=>parseDate(a.fecha)-parseDate(b.fecha)));
-        else setGasRaw(prev=>prev.find(x=>x.id===r.id)?prev:[...prev,r].sort((a,b)=>parseDate(a.fecha)-parseDate(b.fecha)));
+        if(r.tipo==="ingreso") setIngRaw(prev=>prev.find(x=>x.id===r.id)?prev:[...prev,r].sort((a,b)=>fechaFacTs(a.fecha)-fechaFacTs(b.fecha)));
+        else setGasRaw(prev=>prev.find(x=>x.id===r.id)?prev:[...prev,r].sort((a,b)=>fechaFacTs(a.fecha)-fechaFacTs(b.fecha)));
       })
       .on("postgres_changes",{event:"UPDATE",schema:"public",table:"facturas"},(p)=>{
         const r=parseF(p.new);
         const set=r.tipo==="ingreso"?setIngRaw:setGasRaw;
         if(r.estado==="pendiente") set(prev=>prev.filter(x=>x.id!==r.id));
-        else set(prev=>prev.find(x=>x.id===r.id)?prev.map(x=>x.id===r.id?r:x):[...prev,r].sort((a,b)=>parseDate(a.fecha)-parseDate(b.fecha)));
+        else set(prev=>prev.find(x=>x.id===r.id)?prev.map(x=>x.id===r.id?r:x):[...prev,r].sort((a,b)=>fechaFacTs(a.fecha)-fechaFacTs(b.fecha)));
       })
       .on("postgres_changes",{event:"DELETE",schema:"public",table:"facturas"},(p)=>{
         setIngRaw(prev=>prev.filter(x=>x.id!==p.old.id));
@@ -11778,13 +11782,13 @@ export default function Dashboard(){
       }).subscribe();
     const chCV=sb.channel("rt:customers")
       .on("postgres_changes",{event:"INSERT",schema:"public",table:"customers"},(p)=>{
-        setCv(prev=>{ const n={...prev},m=p.new.member||""; n[m]=[...(n[m]||[]),p.new]; return n; });
+        setCVRaw(prev=>{ const r=cvDesdeFila(p.new),n={...prev},m=r.member||""; if((n[m]||[]).some(x=>x.id===r.id)) return prev; n[m]=[...(n[m]||[]),r]; return n; });
       })
       .on("postgres_changes",{event:"UPDATE",schema:"public",table:"customers"},(p)=>{
-        setCv(prev=>{ const n={...prev}; Object.keys(n).forEach(k=>{ n[k]=n[k].map(x=>x.id===p.new.id?p.new:x); }); return n; });
+        setCVRaw(prev=>{ const r=cvDesdeFila(p.new),n={...prev}; Object.keys(n).forEach(k=>{ n[k]=n[k].map(x=>x.id===r.id?r:x); }); return n; });
       })
       .on("postgres_changes",{event:"DELETE",schema:"public",table:"customers"},(p)=>{
-        setCv(prev=>{ const n={...prev}; Object.keys(n).forEach(k=>{ n[k]=n[k].filter(x=>x.id!==p.old.id); }); return n; });
+        setCVRaw(prev=>{ const n={...prev}; Object.keys(n).forEach(k=>{ n[k]=n[k].filter(x=>x.id!==p.old.id); }); return n; });
       }).subscribe();
     // Recargar cuando la pestaña vuelve a estar activa (usuario vuelve al dashboard)
     function onVisible(){

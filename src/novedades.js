@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-6",
+    fecha: "01/12/2026",
+    titulo: "🔧 Arreglado: la app se caía",
+    cambios: [
+      "Arreglado un fallo por el que la app se quedaba en blanco a los demás cuando alguien añadía o aprobaba una factura.",
+      "Arreglado también que las customer visits nuevas de los compañeros no aparecían hasta recargar.",
+      "Si algo vuelve a fallar, en vez de quedarse en blanco sale un aviso con un botón para recargar.",
+    ],
+  },
+  {
     id: "2026-12-01-5",
     fecha: "01/12/2026",
     titulo: "📁 Hojas de gastos en Drive, por mes",
