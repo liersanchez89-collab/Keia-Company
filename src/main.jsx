@@ -3,9 +3,11 @@ import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import AuthGate from './Login.jsx'
 import ErrorBoundary from './ErrorBoundary.jsx'
+import Intro from './Intro.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
+    <Intro />
     <ErrorBoundary>
       <AuthGate>
         <App />
