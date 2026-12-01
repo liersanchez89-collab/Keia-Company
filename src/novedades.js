@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-01-1",
+    fecha: "01/12/2026",
+    titulo: "📁 Facturas también en Drive",
+    cambios: [
+      "Cada factura (PDF) que subáis en Finanzas se guarda también automáticamente en el Drive del equipo: Finanzas › Facturas › Facturas emitidas (ingresos) o Facturas recibidas (gastos), con el nombre de quien la ha subido.",
+    ],
+  },
+  {
     id: "2026-11-30-4",
     fecha: "30/11/2026",
     titulo: "👥 Cambio en el equipo",

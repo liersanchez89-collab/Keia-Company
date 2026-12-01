@@ -462,14 +462,19 @@ function LinkInp({value,onChange,placeholder}){
     </div>
   );
 }
-async function uploadFacturaPdf(file){
+async function uploadFacturaPdf(file,tipo){
   const safe=(file.name||"factura.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w.\-]+/g,"_");
   const path=`facturas/${Date.now()}_${safe}`;
   const {error}=await sb.storage.from("hoja_gasto").upload(path,file,{contentType:file.type||"application/pdf"});
   if(error) throw error;
+  // Copia automática en el Drive compartido del equipo (si falla, la factura queda igual en la app)
+  sb.auth.getSession().then(({data})=>fetch("/api/drive-factura",{method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
+    body:JSON.stringify({path,tipo})})).then(r=>r.json()).then(r=>{ if(r&&r.ok===false) console.info("Drive:",r.motivo||r.error); })
+    .catch(e=>console.warn("Drive",e));
   return sb.storage.from("hoja_gasto").getPublicUrl(path).data.publicUrl;
 }
-function PdfCell({value,onChange,locked,onLock}){
+function PdfCell({value,onChange,locked,onLock,tipo}){
   const [subiendo,setSubiendo]=useState(false);
   const ref=useRef(null);
   function pick(){ if(locked){ onLock&&onLock(); return; } ref.current?.click(); }
@@ -478,7 +483,7 @@ function PdfCell({value,onChange,locked,onLock}){
     if(!file) return;
     if(file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){ alert("La factura tiene que ser un PDF"); return; }
     setSubiendo(true);
-    try{ onChange(await uploadFacturaPdf(file)); }
+    try{ onChange(await uploadFacturaPdf(file,tipo)); }
     catch(err){ console.error(err); alert("Error subiendo el PDF: "+err.message); }
     setSubiendo(false);
   }
@@ -2207,7 +2212,7 @@ const TIPOS_FAC = [
   {id:"FRC", label:"FRC — Rectificativa"},
   {id:"FRP", label:"FRP — Recapitulativa"},
 ];
-function AprobarFacturaModal({factura, facturas, onConfirm, onCancel}){
+function AprobarFacturaModal({factura, facturas, tipo, onConfirm, onCancel}){
   const year = new Date().getFullYear();
   function siguienteRef(tipo){
     const ex=(facturas||[]).filter(f=>(f.ref||"").startsWith(tipo+year+"/"));
@@ -2242,7 +2247,7 @@ function AprobarFacturaModal({factura, facturas, onConfirm, onCancel}){
         </div>
         <div style={{marginBottom:14}}>
           <div style={{fontSize:10,fontWeight:700,color:"#3D3A36",letterSpacing:"0",marginBottom:6}}>Archivo de la factura (PDF) *</div>
-          <PdfCell value={pdf} onChange={setPdf}/>
+          <PdfCell value={pdf} onChange={setPdf} tipo={tipo}/>
         </div>
         <div style={{marginBottom:20}}>
           <div style={{fontSize:10,fontWeight:700,color:"#3D3A36",letterSpacing:"0",marginBottom:6}}>Referencia asignada</div>
@@ -2423,7 +2428,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
       for(const file of files){
         // El archivo escaneado se guarda siempre como archivo de la factura, aunque falle la lectura
         let fileUrl="";
-        try{ fileUrl=await uploadFacturaPdf(file); }
+        try{ fileUrl=await uploadFacturaPdf(file,tipo); }
         catch(err){ console.error("Error subiendo archivo",file.name,err); alert(`No se pudo guardar el archivo ${file.name}: ${err.message}`); }
         let parsed={};
         try{
@@ -2776,7 +2781,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                     )}
                                   </td>
                                   <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder="Ej: Proyecto · concepto" w="160px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
-                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
                                   <td style={{padding:"3px 5px",textAlign:"center"}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
                                     nota={pagoInfo?.saldadas?.[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`]?.nota}
                                     onClick={onSaldada?()=>requireUnlock(()=>onSaldada(`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.ref||"esta factura")):undefined}/></td>
@@ -2813,6 +2818,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
       {aprobarModal&&<AprobarFacturaModal
         factura={aprobarModal}
         facturas={facturas}
+        tipo={tipo}
         onConfirm={(aprobada)=>{
           const currentYear=new Date().getFullYear().toString();
           setCollapsed(col=>({...col,[currentYear]:false}));
