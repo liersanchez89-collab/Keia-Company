@@ -3,7 +3,7 @@
 // proyecto "KEIA - Facturas a Drive", publicado como aplicación web (Ejecutar como: Yo,
 // Acceso: Cualquier usuario). Su URL /exec está en Vercel como DRIVE_SCRIPT_URL.
 // Facturas: FINANZAS / Facturas / Facturas emitidas o Facturas recibidas, con el nombre de quien la subió.
-// Hojas de gastos aprobadas: FINANZAS / Hoja de Gastos / año / <persona - fecha - total> (PDF + tickets).
+// Hojas de gastos aprobadas: FINANZAS / Hoja de Gastos / año / mes / <persona - mes - total> (PDF + tickets).
 // Si alguna carpeta no existe, se crea.
 // SECRETO tiene que ser igual que DRIVE_SECRET en Vercel (NO se sube a GitHub: repo público).
 

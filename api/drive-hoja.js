@@ -1,6 +1,6 @@
 // Guarda en el Drive del equipo cada hoja de gastos cuando la líder financiera (o un admin) la aprueba.
 // Lo llama la app justo después de aprobarla: POST /api/drive-hoja?id=<id de la solicitud> con la sesión
-// de quien aprueba. En Drive se crea FINANZAS / Hoja de Gastos / <año> / <Nombre - fecha - total> con:
+// de quien aprueba. En Drive se crea FINANZAS / Hoja de Gastos / <año> / <mes> / <Nombre - mes - total> con:
 //   · la hoja en PDF (Google convierte el HTML de la hoja)
 //   · cada ticket/justificante tal cual se subió
 // Cada hoja se guarda una sola vez (marca drive_hoja|<id> en audit_progress).
@@ -22,6 +22,18 @@ async function sb(path, opts = {}) {
 const eur = n => (Number(n) || 0).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
 const limpio = s => String(s || "").replace(/[\\/:*?"<>|#]+/g, "-").replace(/\s+/g, " ").trim();
 const fechaMadrid = d => new Date(d).toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }); // AAAA-MM-DD
+const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+// Mes de los gastos (no el día en que se envió o aprobó): fecha de inicio de la hoja, si no el primer día
+// con gastos, si no la fecha de fin; y si no hay ninguna, el día en que se envió
+function mesDeLaHoja(d, creada) {
+  const dias = (Array.isArray(d.dias) ? d.dias : []).map(x => x && x.fecha).filter(Boolean).sort();
+  for (const f of [d.fecha_ini, dias[0], d.fecha_fin]) {
+    const m = String(f || "").match(/^(\d{4})-(\d{1,2})/);
+    if (m && +m[2] >= 1 && +m[2] <= 12) return { anio: m[1], mes: MESES[+m[2] - 1] };
+  }
+  const f = fechaMadrid(creada || Date.now());
+  return { anio: f.slice(0, 4), mes: MESES[+f.slice(5, 7) - 1] };
+}
 
 export default async function handler(req, res) {
   let marca = null;
@@ -56,9 +68,8 @@ export default async function handler(req, res) {
 
     let d = {}; try { d = JSON.parse(hoja.datos || "{}"); } catch {}
     const persona = limpio(d.nombre) || "Sin nombre";
-    const fecha = fechaMadrid(hoja.created_at || Date.now());
-    const anio = fecha.slice(0, 4);
-    const base = `${persona} - ${fecha}`;
+    const { anio, mes } = mesDeLaHoja(d, hoja.created_at);
+    const base = `${persona} - ${mes}`;
 
     const archivos = [];
     // La hoja en PDF: el HTML generado al enviarla, sin el bloque de fotos de tickets
@@ -86,7 +97,7 @@ export default async function handler(req, res) {
       redirect: "follow",
       body: JSON.stringify({
         secret: process.env.DRIVE_SECRET,
-        ruta: ["FINANZAS", "Hoja de Gastos", anio, `${base} - ${eur(d.total)}`],
+        ruta: ["FINANZAS", "Hoja de Gastos", anio, mes, `${base} - ${eur(d.total)}`],
         descripcion: `Hoja de gastos de ${d.nombre || persona} · aprobada en la app KEIA por ${yo.nombre}`,
         archivos,
       }),
