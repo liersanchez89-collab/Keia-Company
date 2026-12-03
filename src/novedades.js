@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-03-1",
+    fecha: "03/12/2026",
+    titulo: "📚 Nuevas actividades en Horas",
+    cambios: [
+      "En el registro de horas ya puedes elegir \"Lectura\" y \"Project Coaching\" dentro de Otras actividades.",
+    ],
+  },
+  {
     id: "2026-12-01-10",
     fecha: "01/12/2026",
     titulo: "🎬 Intro con más calidad",
