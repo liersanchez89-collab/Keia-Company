@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-09-1",
+    fecha: "09/12/2026",
+    titulo: "🌸 Finanzas: Otros ingresos + app en rosa",
+    cambios: [
+      "En Finanzas hay un apartado nuevo, «💰 Otros ingresos», para apuntar el dinero que entra sin factura (premios, retos, subvenciones, aportaciones…) y repartirlo entre personas. Suma en el resumen y en la cuenta de resultados.",
+      "La app se pone rosa durante 24 horas 🌸 y luego vuelve sola a su color normal.",
+      "Ya no sale la intro al abrir la app: entra directamente.",
+    ],
+  },
+  {
     id: "2026-12-03-1",
     fecha: "03/12/2026",
     titulo: "📚 Nuevas actividades en Horas",

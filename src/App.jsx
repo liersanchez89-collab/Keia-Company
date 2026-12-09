@@ -7018,7 +7018,7 @@ function pygApuntes(year,{ing,gas,hojas,otros},proy="__all"){
   const ajuste=(partida,signo)=>apuntes(ajustes.filter(o=>o.partida===partida),o=>enProy(o.proyecto)&&{m:delAño(o.fecha),fecha:o.fecha,label:`Ajuste cuadre banco · ${o.concepto}`,proyecto:o.proyecto,importe:signo*o.importe});
   const catLabel=id=>OTROS_CATS.find(c=>c.id===id)?.label||"Otros";
   // Las facturas OI (otros ingresos) van a "Otros ingresos", no a "Facturas emitidas"
-  const esOI=r=>(r.ref||"").toUpperCase().startsWith("OI");
+  const esOI=r=>!!r.es_ingreso||(r.ref||"").toUpperCase().startsWith("OI");
   const emitidas=[...apuntes((ing||[]).filter(r=>!esOI(r)),r=>enProy(r.proyecto)&&{m:delAño(r.fecha),fecha:r.fecha,label:`${r.ref||"s/ref"} · ${r.descripcion||""}`,proyecto:r.proyecto,importe:signedBase(r)}),...ajuste("emitidas",1)];
   const otrosIng=[
     ...apuntes((ing||[]).filter(esOI),r=>enProy(r.proyecto)&&{m:delAño(r.fecha),fecha:r.fecha,label:`${r.ref} · ${r.descripcion||""}`,proyecto:r.proyecto,importe:signedBase(r)}),
@@ -7769,7 +7769,7 @@ function MovimientosLista({filas, setFilas, projects, gasto}){
 // 💰 Ingresos y gastos: solo resumen de todo el dinero (facturas, hojas de gasto y otros del banco). No se añade nada aquí.
 function ResumenDineroTab({ing, gas, hojas, otros, irA}){
   const lineas=[];
-  (ing||[]).forEach(r=>lineas.push({k:`i${r.id}`,signo:1,origen:"Factura",fecha:r.fecha,concepto:r.descripcion||r.ref||"Factura de ingreso",ref:r.ref,proyecto:r.proyecto,importe:signedBase(r),pdf:r.linkFactura}));
+  (ing||[]).forEach(r=>lineas.push({k:`i${r.id}`,signo:1,origen:r.es_ingreso?"Otro ingreso":"Factura",fecha:r.fecha,concepto:r.descripcion||r.ref||"Factura de ingreso",ref:r.ref,proyecto:r.proyecto,importe:signedBase(r),pdf:r.linkFactura}));
   (gas||[]).forEach(r=>lineas.push({k:`g${r.id}`,signo:-1,origen:"Factura",fecha:r.fecha,concepto:r.descripcion||r.ref||"Factura de gasto",ref:r.ref,proyecto:r.proyecto,importe:signedBase(r),pdf:r.linkFactura}));
   (hojas||[]).forEach(r=>lineas.push({k:`h${r.id}`,signo:-1,origen:"Hoja de gasto",fecha:r.fecha,concepto:[r.responsable,r.concepto].filter(Boolean).join(" · ")||"Hoja de gasto",proyecto:hojaPorProyecto(r).map(x=>x.proyecto).filter(Boolean).join(", "),importe:numE(r.importe),pdf:r.link}));
   (otros||[]).filter(o=>o.computa&&!o.partida).forEach(o=>{ const v=numE(o.importe); lineas.push({k:`o${o.id}`,signo:v>=0?1:-1,origen:"Banco",fecha:o.fecha,concepto:o.nota||o.concepto||"Movimiento del banco",proyecto:o.proyecto,importe:Math.abs(v)}); });
@@ -7799,10 +7799,10 @@ function ResumenDineroTab({ing, gas, hojas, otros, irA}){
   return(
     <div>
       <div style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#57534E",marginBottom:14}}>
-        💰 Resumen de todo lo que entra y sale. Aquí no se añade nada: el dinero se mete en <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("facturas")}>📄 Facturas</b> y en <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("hojas")}>🧾 Hojas Gasto</b>.
+        💰 Resumen de todo lo que entra y sale. Aquí no se añade nada: el dinero se mete en <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("facturas")}>📄 Facturas</b>, <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("otrosing")}>💰 Otros ingresos</b> y <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>irA&&irA("hojas")}>🧾 Hojas Gasto</b>.
       </div>
       <div style={{display:"flex",gap:10,flexWrap:"wrap",marginBottom:18}}>
-        {[["Ingresos",ti,"#059669",`Facturas ${eur(porOrigen(ingresos,"Factura"))}`],
+        {[["Ingresos",ti,"#059669",`Facturas ${eur(porOrigen(ingresos,"Factura"))} · Otros ${eur(porOrigen(ingresos,"Otro ingreso"))}`],
           ["Gastos",-tg,"#B91C1C",`Facturas ${eur(porOrigen(gastos,"Factura"))} · Hojas ${eur(porOrigen(gastos,"Hoja de gasto"))}`],
           ["Saldo",saldo,saldo>=0?"#2B2926":"#B91C1C","Ingresos − gastos"]].map(([l,v,c,sub])=>(
           <div key={l} style={{flex:"1 1 180px",background:"#FFF",border:"1px solid #E5E2DD",borderRadius:12,padding:"10px 14px"}}>
@@ -8111,6 +8111,7 @@ function FinanzasTab({ing:ingTodo,setIng,gas:gasTodo,setGas,hojas,setHojas,proje
         {[
           {id:"dinero",   label:"💰 Ingresos y gastos"},
           {id:"facturas", label:"📄 Facturas"},
+          {id:"otrosing", label:"💰 Otros ingresos"},
           {id:"hojas",    label:"🧾 Hojas Gasto"},
           {id:"otros",    label:"🧾 Otros gastos"},
           {id:"banco",    label:bancoPend?`🏦 Banco (${bancoPend})`:"🏦 Banco"},
@@ -8132,9 +8133,16 @@ function FinanzasTab({ing:ingTodo,setIng,gas:gasTodo,setGas,hojas,setHojas,proje
         <div style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#57534E",marginBottom:14}}>
           📄 Las facturas cuentan en el total de la empresa: <b>las de ingreso suman y las de gasto restan</b>. Sube el PDF de cada factura.
         </div>
-        <FacturasTab facturas={ing} setFacturas={setIng} tipo="ingresos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
+        <FacturasTab facturas={ing.filter(r=>!r.es_ingreso)} setFacturas={setIng} tipo="ingresos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
         <div style={{height:24}}/>
         <FacturasTab facturas={gas} setFacturas={setGas} tipo="gastos" projects={projects} pagoInfo={pagoInfo} rect={rect} onRect={enlazarRect} onSaldada={toggleSaldada}/>
+      </div>}
+      {sub==="otrosing"&&<div>
+        <div style={{background:"#F7F6F4",border:"1px solid #E5E2DD",borderRadius:10,padding:"10px 14px",fontSize:12,color:"#57534E",marginBottom:14}}>
+          💰 Dinero que entra <b>sin factura</b>: premios, retos, subvenciones, aportaciones… Suma en el total de la empresa y en la cuenta de resultados como «Otros ingresos».
+        </div>
+        <MovimientosLista filas={ing.filter(r=>r.es_ingreso)} projects={projects}
+          setFilas={fn=>setIng(prev=>{ const p=prev||[]; return [...p.filter(r=>!r.es_ingreso), ...fn(p.filter(r=>r.es_ingreso))]; })}/>
       </div>}
       {sub==="hojas"   &&<HojasGastoTab hojas={hojas} setHojas={setHojas} gastos={gas} projects={projects} pagoInfo={pagoInfo} onSaldada={toggleSaldada}/>}
       {sub==="otros"   &&<OtrosGastosTab movs={bancoMovs} guardar={guardarBanco} projects={projects} irBanco={()=>setSub("banco")} ing={ing}/>}
