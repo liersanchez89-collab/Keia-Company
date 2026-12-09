@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-09-2",
+    fecha: "09/12/2026",
+    titulo: "🎨 Vuelven los colores de siempre",
+    cambios: [
+      "Se quita el modo rosa: la app vuelve a su color normal.",
+    ],
+  },
+  {
     id: "2026-12-09-1",
     fecha: "09/12/2026",
     titulo: "🌸 Finanzas: Otros ingresos + app en rosa",
