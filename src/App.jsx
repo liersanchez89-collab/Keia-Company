@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, Fragment } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, Fragment } from "react";
 import { EMPRESA, EMPRESA_SUB, MIEMBROS, MIEMBROS_ANTIGUOS, EXTERNOS, PROYECTOS_INICIALES, CLAVE_EDICION, CLAVE_CHAT_PRIVADO } from "./config.js";
 import { sb } from "./supabase.js";
 import { perfil, puedoEditar, puedoGestionar, esVisitante, esFinanzas } from "./perfil.js";
@@ -8779,10 +8779,68 @@ const PRIORIDADES = [
 ];
 const CAL_ESTADOS = ["Pendiente","En curso","Hecho"];
 
+// Google Calendar (cuenta lier.sanchez@alumni.mondragon.edu) a través de /api/google-calendar
+async function googleCalendar(body){
+  const {data}=await sb.auth.getSession();
+  const r=await fetch("/api/google-calendar",{method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
+    body:JSON.stringify(body)});
+  let out={}; try{ out=await r.json(); }catch{}
+  if(!r.ok||out.ok===false) throw new Error(out.error||out.motivo||`Error ${r.status}`);
+  return out;
+}
+const ymdMadrid = d => new Date(d).toLocaleDateString("sv-SE",{timeZone:"Europe/Madrid"});
+const horaMadrid = d => new Date(d).toLocaleTimeString("es-ES",{timeZone:"Europe/Madrid",hour:"2-digit",minute:"2-digit"});
+// Días (AAAA-MM-DD) que ocupa un evento de Google
+function diasEventoG(ev){
+  const ini = ev.todoElDia ? ev.inicio : ymdMadrid(ev.inicio);
+  let fin = ev.todoElDia ? ev.fin : ymdMadrid(ev.fin);
+  const out=[]; const d=new Date(ini+"T12:00:00Z");
+  for(let i=0;i<62;i++){
+    const k=d.toISOString().slice(0,10);
+    if(i>0 && (ev.todoElDia ? k>=fin : k>fin)) break;
+    out.push(k); d.setUTCDate(d.getUTCDate()+1);
+  }
+  return out;
+}
+// Fecha de una tarea a AAAA-MM-DD (algunas antiguas están en DD/MM/AAAA)
+const fechaISO = f => /^\d{2}\/\d{2}\/\d{4}$/.test(f||"") ? f.split("/").reverse().join("-") : (f||"");
+
 function CalendarioTab({tareas, setTareas, projects}){
   const [vista, setVista] = useState("kanban"); // kanban | mes
   const [form, setForm] = useState(null); // null | tarea obj
   const [mesRef, setMesRef] = useState(()=>{const d=new Date();return{y:d.getFullYear(),m:d.getMonth()};});
+  // Eventos de Google Calendar: null = cargando; {error} si no se puede
+  const [gEventos, setGEventos] = useState(null);
+  const [gError, setGError] = useState("");
+  const [gEnviando, setGEnviando] = useState(false);
+  const [gAnadidas, setGAnadidas] = useState({}); // tareas ya mandadas a Google en esta sesión
+  function cargarGoogle(){
+    const {y,m}=mesRef;
+    const hoy=new Date();
+    const desde=new Date(Math.min(new Date(y,m,1)-7*864e5, hoy-864e5));
+    const hasta=new Date(Math.max(new Date(y,m+1,1)+7*864e5, +hoy+60*864e5));
+    googleCalendar({accion:"eventos",desde:desde.toISOString(),hasta:hasta.toISOString()})
+      .then(r=>{setGEventos(r.eventos||[]);setGError("");})
+      .catch(e=>{setGEventos([]);setGError(e.message);});
+  }
+  useEffect(()=>{ cargarGoogle(); const t=setInterval(cargarGoogle,5*60*1000); return ()=>clearInterval(t); },[mesRef.y,mesRef.m]);
+  const gPorDia = useMemo(()=>{
+    const map={};
+    (gEventos||[]).forEach(ev=>diasEventoG(ev).forEach(k=>{(map[k]=map[k]||[]).push(ev);}));
+    return map;
+  },[gEventos]);
+  async function enviarAGoogle(t){
+    const fecha=fechaISO(t.fecha);
+    if(!t.titulo?.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(fecha)){ alert("Pon título y fecha a la tarea primero."); return; }
+    setGEnviando(true);
+    try{
+      await googleCalendar({accion:"crear",titulo:t.titulo,fecha,descripcion:t.descripcion||""});
+      setGAnadidas(a=>({...a,[t.id]:true}));
+      cargarGoogle();
+    }catch(e){ alert("No se ha podido añadir a Google Calendar: "+e.message); }
+    setGEnviando(false);
+  }
 
   function openNew(){
     setForm({id:Date.now(), titulo:"", descripcion:"", fecha:new Date().toISOString().slice(0,10),
@@ -8911,6 +8969,14 @@ function CalendarioTab({tareas, setTareas, projects}){
                   );
                 })}
                 {tareasDelDia.length>3&&<div style={{fontSize:9,color:"#7F7973"}}>+{tareasDelDia.length-3} más</div>}
+                {valido&&(gPorDia[fecha]||[]).slice(0,3).map(ev=>(
+                  <div key={ev.id} title={`Google Calendar · ${ev.titulo}${ev.todoElDia?"":" · "+horaMadrid(ev.inicio)}${ev.lugar?" · "+ev.lugar:""}`}
+                    style={{fontSize:9,fontWeight:600,background:"#F2F0ED",color:"#3D3A36",border:"1px solid #E5E2DD",
+                      borderRadius:4,padding:"1px 5px",marginBottom:2,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+                    {ev.todoElDia?"":horaMadrid(ev.inicio)+" "}{ev.titulo}
+                  </div>
+                ))}
+                {valido&&(gPorDia[fecha]||[]).length>3&&<div style={{fontSize:9,color:"#7F7973"}}>+{gPorDia[fecha].length-3} en Google</div>}
               </div>
             );
           })}
@@ -8948,6 +9014,36 @@ function CalendarioTab({tareas, setTareas, projects}){
       </div>
 
       {vista==="kanban" ? renderKanbanView() : renderMesView()}
+
+      {/* Google Calendar */}
+      <div style={{marginTop:16,background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:12,padding:"12px 14px"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+          <div>
+            <div style={{fontWeight:700,fontSize:13,color:"#171717",fontFamily:FONT_TITULOS}}>🗓️ Google Calendar · próximos eventos</div>
+            <div style={{fontSize:10,color:"#7F7973",marginTop:2}}>lier.sanchez@alumni.mondragon.edu · también salen en la vista Mes</div>
+          </div>
+          <button onClick={cargarGoogle} style={{background:"#F2F0ED",border:"none",borderRadius:7,padding:"5px 10px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",color:"#57534E"}}>↻ Actualizar</button>
+        </div>
+        {gEventos===null ? <div style={{fontSize:11,color:"#7F7973"}}>Cargando…</div>
+         : gError ? <div style={{fontSize:11,color:"#7F7973"}}>No se puede leer Google Calendar ahora mismo ({gError}).</div>
+         : (()=>{
+            const ahora=Date.now();
+            const prox=gEventos.filter(ev=>(ev.todoElDia?new Date(ev.fin+"T00:00:00"):new Date(ev.fin))>ahora)
+              .sort((a,b)=>new Date(a.todoElDia?a.inicio+"T00:00:00":a.inicio)-new Date(b.todoElDia?b.inicio+"T00:00:00":b.inicio)).slice(0,8);
+            if(!prox.length) return <div style={{fontSize:11,color:"#7F7973"}}>No hay eventos en los próximos días.</div>;
+            return <div style={{display:"flex",flexDirection:"column",gap:4}}>
+              {prox.map(ev=>{
+                const dia=ev.todoElDia?ev.inicio:ymdMadrid(ev.inicio);
+                const [yy,mm,dd]=dia.split("-");
+                return <div key={ev.id} style={{display:"flex",gap:10,alignItems:"baseline",fontSize:12,padding:"4px 0",borderTop:"1px solid #F2F0ED"}}>
+                  <span style={{fontWeight:700,color:"#57534E",minWidth:92,fontSize:11}}>{dd}/{mm}/{yy} {ev.todoElDia?"· todo el día":"· "+horaMadrid(ev.inicio)}</span>
+                  <span style={{color:"#171717",fontWeight:600}}>{ev.titulo}</span>
+                  {ev.lugar&&<span style={{fontSize:10,color:"#7F7973"}}>📍 {ev.lugar}</span>}
+                </div>;
+              })}
+            </div>;
+          })()}
+      </div>
 
       {/* Modal nueva/editar tarea */}
       {form&&(
@@ -9017,6 +9113,13 @@ function CalendarioTab({tareas, setTareas, projects}){
                 <button onClick={()=>{del(form.id);setForm(null);}}
                   style={{background:"#FDECEC",color:"#B91C1C",border:"none",borderRadius:8,padding:"8px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>
                   🗑️ Eliminar
+                </button>
+              )}
+              {!gError&&(
+                <button onClick={()=>enviarAGoogle(form)} disabled={gEnviando||gAnadidas[form.id]}
+                  style={{background:"#F2F0ED",color:"#57534E",border:"none",borderRadius:8,padding:"8px 12px",fontSize:12,fontWeight:700,
+                    cursor:gEnviando||gAnadidas[form.id]?"default":"pointer",fontFamily:"inherit",marginRight:"auto",opacity:gAnadidas[form.id]?0.6:1}}>
+                  {gAnadidas[form.id]?"✓ En Google Calendar":gEnviando?"Añadiendo…":"🗓️ Añadir a Google Calendar"}
                 </button>
               )}
               <button onClick={()=>setForm(null)}

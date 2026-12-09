@@ -5,10 +5,49 @@
 // Facturas: FINANZAS / Facturas / Facturas emitidas o Facturas recibidas, con el nombre de quien la subió.
 // Hojas de gastos aprobadas: FINANZAS / Hoja de Gastos / año / mes / <persona - mes - total> (PDF + tickets).
 // Si alguna carpeta no existe, se crea.
+// Google Calendar (desde dic 2026): con { accion: "calendario_eventos", desde, hasta } devuelve los eventos
+// del calendario de esta cuenta, y con { accion: "calendario_crear", titulo, fecha, descripcion } crea un evento
+// de día completo. Al añadir esto hay que autorizar el permiso de Calendar una vez y publicar una versión nueva
+// (Implementar → Gestionar implementaciones → editar → Versión: nueva) para que la URL /exec siga siendo la misma.
 // SECRETO tiene que ser igual que DRIVE_SECRET en Vercel (NO se sube a GitHub: repo público).
 
 const CARPETA_ID = "0AEBExL2YDxRwUk9PVA";
 const SECRETO = "LA_MISMA_QUE_DRIVE_SECRET_EN_VERCEL";
+// Calendario que se enseña en la app: "" = el calendario principal de la cuenta (lier.sanchez@alumni.mondragon.edu).
+// Para usar otro, pon aquí su ID (Google Calendar → Configuración del calendario → Integrar el calendario).
+const CALENDARIO_ID = "";
+
+function calendario() {
+  return CALENDARIO_ID ? CalendarApp.getCalendarById(CALENDARIO_ID) : CalendarApp.getDefaultCalendar();
+}
+
+function calendarioEventos(d) {
+  const desde = new Date(d.desde), hasta = new Date(d.hasta);
+  if (isNaN(desde) || isNaN(hasta) || hasta - desde > 400 * 864e5) return { ok: false, error: "Fechas no válidas" };
+  const tz = Session.getScriptTimeZone();
+  const eventos = calendario().getEvents(desde, hasta).map(function (ev) {
+    const todo = ev.isAllDayEvent();
+    return {
+      id: ev.getId() + "_" + ev.getStartTime().getTime(),
+      titulo: ev.getTitle() || "(Sin título)",
+      todoElDia: todo,
+      // Día completo: fechas AAAA-MM-DD (el fin es exclusivo). Con hora: ISO.
+      inicio: todo ? Utilities.formatDate(ev.getAllDayStartDate(), tz, "yyyy-MM-dd") : ev.getStartTime().toISOString(),
+      fin: todo ? Utilities.formatDate(ev.getAllDayEndDate(), tz, "yyyy-MM-dd") : ev.getEndTime().toISOString(),
+      lugar: ev.getLocation() || "",
+    };
+  });
+  return { ok: true, eventos: eventos };
+}
+
+function calendarioCrear(d) {
+  const titulo = String(d.titulo || "").slice(0, 300);
+  if (!titulo || !/^\d{4}-\d{2}-\d{2}$/.test(String(d.fecha))) return { ok: false, error: "Falta título o fecha" };
+  const p = d.fecha.split("-").map(Number);
+  const ev = calendario().createAllDayEvent(titulo, new Date(p[0], p[1] - 1, p[2]),
+    { description: String(d.descripcion || "").slice(0, 2000) });
+  return { ok: true, id: ev.getId() };
+}
 
 // Busca una subcarpeta sin fijarse en mayúsculas, tildes ni espacios de más; si no existe, la crea
 function subcarpeta(padre, nombre) {
@@ -22,6 +61,8 @@ function doPost(e) {
   try {
     const d = JSON.parse(e.postData.contents);
     if (d.secret !== SECRETO) return salida({ ok: false, error: "No autorizado" });
+    if (d.accion === "calendario_eventos") return salida(calendarioEventos(d));
+    if (d.accion === "calendario_crear") return salida(calendarioCrear(d));
     let carpeta = DriveApp.getFolderById(CARPETA_ID);
     (d.ruta || []).forEach(function (nombre) { carpeta = subcarpeta(carpeta, nombre); });
     // Formato antiguo (facturas): un solo PDF en d.data. Nuevo: lista d.archivos

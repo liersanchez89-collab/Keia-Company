@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-09-3",
+    fecha: "09/12/2026",
+    titulo: "🗓️ Google Calendar en la app",
+    cambios: [
+      "La pestaña Calendario ya está conectada al Google Calendar de Lier (cuenta de alumni): abajo salen los próximos eventos y en la vista Mes aparecen junto a las tareas.",
+      "Al abrir una tarea hay un botón «🗓️ Añadir a Google Calendar» para pasarla a ese calendario como evento de día completo.",
+    ],
+  },
+  {
     id: "2026-12-09-2",
     fecha: "09/12/2026",
     titulo: "🎨 Vuelven los colores de siempre",
