@@ -1,4 +1,5 @@
-// Google Calendar de lier.sanchez@alumni.mondragon.edu dentro de la app (pestaña Calendario).
+// Google Calendar de cada persona dentro de la app (pestaña Calendario): cada uno ve SOLO el suyo,
+// el del correo con el que ha entrado (nunca se puede pedir el de otro).
 // Usa el mismo Google Apps Script que la copia de facturas en Drive (DRIVE_SCRIPT_URL y DRIVE_SECRET en Vercel),
 // que corre con esa cuenta y tiene permiso de Calendar.
 // POST /api/google-calendar con la sesión de quien lo pide:
@@ -33,13 +34,13 @@ export default async function handler(req, res) {
       const desde = new Date(body.desde), hasta = new Date(body.hasta);
       if (isNaN(desde) || isNaN(hasta) || hasta <= desde || hasta - desde > 400 * 864e5)
         return res.status(400).json({ error: "Fechas no válidas" });
-      datos = { accion: "calendario_eventos", desde: desde.toISOString(), hasta: hasta.toISOString() };
+      datos = { accion: "calendario_eventos", cal: email, desde: desde.toISOString(), hasta: hasta.toISOString() };
     } else if (accion === "crear") {
       const titulo = String(body.titulo || "").trim().slice(0, 300);
       const fecha = String(body.fecha || "");
       if (!titulo || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return res.status(400).json({ error: "Falta título o fecha" });
       const desc = String(body.descripcion || "").slice(0, 1800);
-      datos = { accion: "calendario_crear", titulo, fecha, descripcion: `${desc}${desc ? "\n\n" : ""}Añadido desde la app KEIA por ${yo.nombre}` };
+      datos = { accion: "calendario_crear", cal: email, titulo, fecha, descripcion: `${desc}${desc ? "\n\n" : ""}Añadido desde la app KEIA por ${yo.nombre}` };
     } else return res.status(400).json({ error: "Acción no válida" });
 
     const r = await fetch(process.env.DRIVE_SCRIPT_URL, {
@@ -51,6 +52,8 @@ export default async function handler(req, res) {
     });
     const txt = await r.text();
     let out = {}; try { out = JSON.parse(txt); } catch { out = { error: txt.slice(0, 200) }; }
+    if (out.error === "SIN_ACCESO")
+      return res.status(200).json({ ok: false, sinAcceso: true, email, motivo: "Tu calendario todavía no está compartido con la app" });
     if (!r.ok || !out.ok) return res.status(502).json({ ok: false, error: out.error || `Google ${r.status}` });
     // Script antiguo (sin Calendar): contesta ok pero sin eventos ni id
     if (!("eventos" in out) && !("id" in out))

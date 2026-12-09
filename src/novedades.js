@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-09-5",
+    fecha: "09/12/2026",
+    titulo: "🗓️ Cada uno con su Google Calendar",
+    cambios: [
+      "En Calendario, cada persona ve ahora SU propio Google Calendar (el del correo con el que entra), y solo lo ve ella.",
+      "La primera vez, comparte tu Google Calendar con lier.sanchez@alumni.mondragon.edu siguiendo los pasos que salen en el recuadro de Google Calendar.",
+      "El botón «Añadir a Google Calendar» de las tareas las pasa a tu calendario.",
+    ],
+  },
+  {
     id: "2026-12-09-4",
     fecha: "09/12/2026",
     titulo: "🔧 Calendario arreglado",

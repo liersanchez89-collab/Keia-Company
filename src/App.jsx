@@ -8786,6 +8786,7 @@ async function googleCalendar(body){
     headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
     body:JSON.stringify(body)});
   let out={}; try{ out=await r.json(); }catch{}
+  if(out.sinAcceso){ const e=new Error("SIN_ACCESO"); e.sinAcceso=true; throw e; }
   if(!r.ok||out.ok===false) throw new Error(out.error||out.motivo||`Error ${r.status}`);
   return out;
 }
@@ -8823,7 +8824,7 @@ function CalendarioTab({tareas, setTareas, projects}){
     const hasta=new Date(Math.max(+new Date(y,m+1,1)+7*864e5, +hoy+60*864e5));
     googleCalendar({accion:"eventos",desde:desde.toISOString(),hasta:hasta.toISOString()})
       .then(r=>{setGEventos(r.eventos||[]);setGError("");})
-      .catch(e=>{setGEventos([]);setGError(e.message);});
+      .catch(e=>{setGEventos([]);setGError(e.sinAcceso?"SIN_ACCESO":e.message);});
   }
   useEffect(()=>{ cargarGoogle(); const t=setInterval(cargarGoogle,5*60*1000); return ()=>clearInterval(t); },[mesRef.y,mesRef.m]);
   const gPorDia = useMemo(()=>{
@@ -8839,7 +8840,7 @@ function CalendarioTab({tareas, setTareas, projects}){
       await googleCalendar({accion:"crear",titulo:t.titulo,fecha,descripcion:t.descripcion||""});
       setGAnadidas(a=>({...a,[t.id]:true}));
       cargarGoogle();
-    }catch(e){ alert("No se ha podido añadir a Google Calendar: "+e.message); }
+    }catch(e){ alert(e.sinAcceso?"Primero comparte tu Google Calendar con la app (instrucciones abajo, en el recuadro de Google Calendar).":"No se ha podido añadir a Google Calendar: "+e.message); }
     setGEnviando(false);
   }
 
@@ -9021,11 +9022,16 @@ function CalendarioTab({tareas, setTareas, projects}){
         <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
           <div>
             <div style={{fontWeight:700,fontSize:13,color:"#171717",fontFamily:FONT_TITULOS}}>🗓️ Google Calendar · próximos eventos</div>
-            <div style={{fontSize:10,color:"#7F7973",marginTop:2}}>lier.sanchez@alumni.mondragon.edu · también salen en la vista Mes</div>
+            <div style={{fontSize:10,color:"#7F7973",marginTop:2}}>Tu calendario · solo lo ves tú · también sale en la vista Mes</div>
           </div>
           <button onClick={cargarGoogle} style={{background:"#F2F0ED",border:"none",borderRadius:7,padding:"5px 10px",fontSize:11,fontWeight:700,cursor:"pointer",fontFamily:"inherit",color:"#57534E"}}>↻ Actualizar</button>
         </div>
         {gEventos===null ? <div style={{fontSize:11,color:"#7F7973"}}>Cargando…</div>
+         : gError==="SIN_ACCESO" ? <div style={{fontSize:11,color:"#57534E",lineHeight:1.5}}>
+              Para ver aquí tu Google Calendar, compártelo una vez con la app: abre <b>Google Calendar</b> con tu correo de alumni →
+              ⚙️ <b>Configuración</b> → en «Configuración de mis calendarios» elige el tuyo → <b>Compartir con determinadas personas</b> →
+              <b>Añadir</b> <b>lier.sanchez@alumni.mondragon.edu</b> con permiso «<b>Hacer cambios en eventos</b>» (o «Ver todos los detalles» si solo quieres verlo). Luego pulsa ↻ Actualizar.
+            </div>
          : gError ? <div style={{fontSize:11,color:"#7F7973"}}>No se puede leer Google Calendar ahora mismo ({gError}).</div>
          : (()=>{
             const ahora=Date.now();
