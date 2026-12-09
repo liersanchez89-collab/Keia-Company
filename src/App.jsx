@@ -8796,6 +8796,7 @@ function diasEventoG(ev){
   const ini = ev.todoElDia ? ev.inicio : ymdMadrid(ev.inicio);
   let fin = ev.todoElDia ? ev.fin : ymdMadrid(ev.fin);
   const out=[]; const d=new Date(ini+"T12:00:00Z");
+  if(isNaN(d)) return out;
   for(let i=0;i<62;i++){
     const k=d.toISOString().slice(0,10);
     if(i>0 && (ev.todoElDia ? k>=fin : k>fin)) break;
@@ -8818,8 +8819,8 @@ function CalendarioTab({tareas, setTareas, projects}){
   function cargarGoogle(){
     const {y,m}=mesRef;
     const hoy=new Date();
-    const desde=new Date(Math.min(new Date(y,m,1)-7*864e5, hoy-864e5));
-    const hasta=new Date(Math.max(new Date(y,m+1,1)+7*864e5, +hoy+60*864e5));
+    const desde=new Date(Math.min(+new Date(y,m,1)-7*864e5, +hoy-864e5));
+    const hasta=new Date(Math.max(+new Date(y,m+1,1)+7*864e5, +hoy+60*864e5));
     googleCalendar({accion:"eventos",desde:desde.toISOString(),hasta:hasta.toISOString()})
       .then(r=>{setGEventos(r.eventos||[]);setGError("");})
       .catch(e=>{setGEventos([]);setGError(e.message);});
@@ -8827,7 +8828,7 @@ function CalendarioTab({tareas, setTareas, projects}){
   useEffect(()=>{ cargarGoogle(); const t=setInterval(cargarGoogle,5*60*1000); return ()=>clearInterval(t); },[mesRef.y,mesRef.m]);
   const gPorDia = useMemo(()=>{
     const map={};
-    (gEventos||[]).forEach(ev=>diasEventoG(ev).forEach(k=>{(map[k]=map[k]||[]).push(ev);}));
+    (gEventos||[]).forEach(ev=>{ try{ diasEventoG(ev).forEach(k=>{(map[k]=map[k]||[]).push(ev);}); }catch(e){ console.warn("Evento de Google raro",ev,e); } });
     return map;
   },[gEventos]);
   async function enviarAGoogle(t){

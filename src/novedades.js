@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-09-4",
+    fecha: "09/12/2026",
+    titulo: "🔧 Calendario arreglado",
+    cambios: [
+      "Se arregla el fallo que no dejaba abrir la pestaña Calendario. Ya se ven las tareas y los eventos de Google Calendar.",
+    ],
+  },
+  {
     id: "2026-12-09-3",
     fecha: "09/12/2026",
     titulo: "🗓️ Google Calendar en la app",
