@@ -3014,10 +3014,10 @@ function FormularioHojaGasto({form,updForm,updDia,addDia,delDia,updGasto,addTick
                 <th style={{background:"#D3CFC9",color:"white",padding:"7px 10px",textAlign:"left",minWidth:160,borderRadius:"8px 0 0 0"}}>Categoría</th>
                 {form.dias.map((d,i)=>(
                   <th key={i} style={{background:"#D3CFC9",color:"white",padding:"5px 8px",textAlign:"center",minWidth:90,borderLeft:"1px solid #D3CFC9"}}>
-                    <div style={{fontSize:9,marginBottom:3}}>Día {i+1}</div>
+                    <div style={{fontSize:10,fontWeight:700,color:"#171717",marginBottom:4}}>Día {i+1}</div>
                     <input type="date" value={d.fecha} onChange={e=>updDia(i,"fecha",e.target.value)}
-                      style={{background:"rgba(255,255,255,0.15)",border:"none",borderRadius:4,padding:"2px 4px",fontSize:9,color:"white",fontFamily:"inherit",width:"100%",outline:"none"}}/>
-                    {form.dias.length>1&&<button onClick={()=>delDia(i)} style={{background:"none",border:"none",color:"rgba(255,255,255,0.5)",cursor:"pointer",fontSize:10,padding:0,marginTop:2}}>✕</button>}
+                      style={{background:"#FFFFFF",border:"1.5px solid #171717",borderRadius:6,padding:"4px 6px",fontSize:11,fontWeight:600,color:"#171717",fontFamily:"inherit",width:"100%",outline:"none",boxSizing:"border-box"}}/>
+                    {form.dias.length>1&&<button onClick={()=>delDia(i)} style={{background:"none",border:"none",color:"#6B665F",cursor:"pointer",fontSize:10,padding:0,marginTop:2}}>✕</button>}
                   </th>
                 ))}
                 <th style={{background:"#171717",color:"white",padding:"7px 10px",textAlign:"center",minWidth:80,borderLeft:"2px solid #D3CFC9"}}>Total</th>

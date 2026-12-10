@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-1",
+    fecha: "10/12/2026",
+    titulo: "📋 Fechas más visibles en las hojas de gasto",
+    cambios: [
+      "En Hojas Gasto, la fecha de cada día de la tabla ahora sale en negro sobre fondo blanco, para que se lea bien.",
+    ],
+  },
+  {
     id: "2026-12-09-5",
     fecha: "09/12/2026",
     titulo: "🗓️ Cada uno con su Google Calendar",
