@@ -11479,19 +11479,18 @@ function EvaluacionesTab() {
 // borrar es de quien la creó o de un admin; los visitantes solo miran.
 // Método: el viernes (Training Session) se pasa de "Por hacer" a "Esta semana" lo que nos
 // comprometemos a sacar esa semana de empresa (viernes 9:00 → viernes 8:59). Máx. 2 tareas
-// "En curso" por persona. Antes de "Hecho" otra persona la revisa. Las horas se cuentan
+// "En curso" por persona. Las horas se cuentan
 // desde la propia tarjeta (▶) y quedan unidas a la tarea en ⏱ Horas.
 const TAREA_COLS=[
   {id:"backlog", label:"Por hacer",   icono:"📥", ayuda:"Todo lo pendiente. Aún no tiene semana."},
   {id:"semana",  label:"Esta semana", icono:"📌", ayuda:"Lo que nos comprometemos a sacar esta semana (se decide el viernes)."},
   {id:"curso",   label:"En curso",    icono:"⚙️", ayuda:"Se está haciendo ahora. Máx. 2 por persona."},
-  {id:"revision",label:"Revisión",    icono:"👀", ayuda:"Hecha, falta que otra persona la revise."},
   {id:"hecho",   label:"Hecho",       icono:"✅", ayuda:"Terminadas esta semana de empresa."},
 ];
 const TAREA_PRIO={alta:{label:"Alta",color:"#D94A32"},media:{label:"Media",color:"#3D3A36"},baja:{label:"Baja",color:"#B5AFA8"}};
 const LIMITE_EN_CURSO=2;
 const nuevoIdTarea=()=>`t${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
-const filaATarea=r=>({...r,responsables:Array.isArray(r.responsables)?r.responsables:[],checklist:Array.isArray(r.checklist)?r.checklist:[]});
+const filaATarea=r=>({...r,estado:TAREA_COLS.some(c=>c.id===r.estado)?r.estado:"curso",responsables:Array.isArray(r.responsables)?r.responsables:[],checklist:Array.isArray(r.checklist)?r.checklist:[]});
 
 function useTareasEquipo(){
   const [tareas,setTareas]=useState(null);
@@ -11585,11 +11584,6 @@ function TareaModal({inicial, projects, equipos, onGuardar, onBorrar, onCerrar, 
               <Avatar nombre={m.name} color={NEUTRO} size={20} ampliable={false}/>{m.name}
             </button>; })}
         </div>
-        <div style={lbl}>Revisa (otra persona da el visto bueno antes de "Hecho")</div>
-        <select value={t.revisor||""} onChange={e=>upd("revisor",e.target.value)} style={{...inp,marginBottom:14}}>
-          <option value="">Sin revisor</option>
-          {MIEMBROS_VISIBLES.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}
-        </select>
         <div style={lbl}>Checklist</div>
         {t.checklist.map(it=>(
           <div key={it.id} style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}>
@@ -11640,7 +11634,6 @@ function TareaCard({t, segs, enMarcha, onAbrir, onMover, onPlay, onStop, onDragS
         {t.fecha_limite&&<span style={{fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:99,background:venc?"#D94A32":dh!=null&&dh<=1&&t.estado!=="hecho"?"#F6E3DC":"#F2F0ED",color:venc?"#FFF":"#3D3A36"}}>{venc?"⚠ ":"📅 "}{dh===0?"Hoy":dh===1?"Mañana":fechaCorta(t.fecha_limite)}</span>}
         {ck>0&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:"#F2F0ED",color:ckH===ck?"#16A34A":"#3D3A36",fontWeight:600}}>☑ {ckH}/{ck}</span>}
         {(segs>0||t.estimacion)&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:enMarcha?"#171717":"#F2F0ED",color:enMarcha?"#FFF":pasada?"#D94A32":"#3D3A36",fontWeight:600}}>⏱ {fmtHoras(segs)}{t.estimacion?` / ${t.estimacion}h`:""}</span>}
-        {t.estado==="revision"&&t.revisor&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:"#F2F0ED",color:"#3D3A36"}}>👀 {t.revisor}</span>}
         <span style={{flex:1}}/>
         <span style={{display:"flex"}}>
           {t.responsables.slice(0,4).map((n,i)=><span key={n} title={n} style={{marginLeft:i?-6:0,border:"2px solid #FFF",borderRadius:99,display:"inline-flex"}}><Avatar nombre={n} color={NEUTRO} size={20} ampliable={false}/></span>)}
@@ -11691,7 +11684,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
   const abiertas=lista.filter(t=>t.estado!=="hecho");
   const misAbiertas=abiertas.filter(t=>t.responsables.includes(yo));
   const vencidas=abiertas.filter(tareaVencida);
-  const compromiso=lista.filter(t=>["semana","curso","revision"].includes(t.estado)||hechaEstaSemana(t));
+  const compromiso=lista.filter(t=>["semana","curso"].includes(t.estado)||hechaEstaSemana(t));
   const hechasSemana=lista.filter(hechaEstaSemana);
   const segsSemanaTareas=(entries||[]).filter(e=>e.tarea&&new Date(e.inicio).getTime()>=iniSemana).reduce((s,e)=>s+horasSegs(e),0);
 
@@ -11710,16 +11703,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
       const sobre=t.responsables.filter(n=>lista.filter(x=>x.estado==="curso"&&x.id!==t.id&&x.responsables.includes(n)).length>=LIMITE_EN_CURSO);
       if(sobre.length&&!window.confirm(`${sobre.join(", ")} ya ${sobre.length>1?"tienen":"tiene"} ${LIMITE_EN_CURSO} tareas en curso. Mejor terminar algo antes de empezar otra. ¿Moverla igualmente?`)) return;
     }
-    if(estado==="hecho"&&t.revisor&&t.estado!=="revision"&&t.revisor!==yo){
-      if(!window.confirm(`Esta tarea la tiene que revisar ${t.revisor}. ¿Pasarla a Hecho sin revisión?`)) return;
-    }
-    let extra={};
-    if(estado==="revision"&&!t.revisor){
-      const r=(window.prompt("¿Quién la revisa? (escribe el nombre, o déjalo vacío)",MIEMBROS_VISIBLES.find(m=>m.name!==yo&&!t.responsables.includes(m.name))?.name||"")||"").trim();
-      const m=MIEMBROS_VISIBLES.find(x=>x.name.toLowerCase()===r.toLowerCase());
-      if(m) extra.revisor=m.name;
-    }
-    guardar({...t,...extra,estado,orden:orden??Date.now()});
+    guardar({...t,estado,orden:orden??Date.now()});
   }
   function soltarEnColumna(id,estado){ const t=lista.find(x=>x.id===id); if(t) mover(t,estado); }
   function soltarAntes(id,destino){
@@ -11735,7 +11719,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
     setModal(null);
   }
   function nueva(estado="backlog"){
-    setModal({_nueva:true,id:nuevoIdTarea(),titulo:"",descripcion:"",proyecto:fProy&&fProy!=="__sin"?fProy:"",responsables:yo&&puede?[yo]:[],estado,prioridad:"media",fecha_limite:null,estimacion:null,checklist:[],orden:Date.now(),creada_por:yo,revisor:"",creada_en:new Date().toISOString()});
+    setModal({_nueva:true,id:nuevoIdTarea(),titulo:"",descripcion:"",proyecto:fProy&&fProy!=="__sin"?fProy:"",responsables:yo&&puede?[yo]:[],estado,prioridad:"media",fecha_limite:null,estimacion:null,checklist:[],orden:Date.now(),creada_por:yo,creada_en:new Date().toISOString()});
   }
   // ▶ Contar horas desde la tarjeta: crea el registro en ⏱ Horas unido a la tarea
   function empezarHoras(t){
@@ -11846,12 +11830,10 @@ function TareasTab({projects, tareas, setTareas, recargar}){
       {/* ── MIS TAREAS ── */}
       {vista==="mias"&&(()=>{
         const mias=filtradas.filter(t=>t.estado!=="hecho"&&t.responsables.includes(yo));
-        const revisar=filtradas.filter(t=>t.estado==="revision"&&t.revisor===yo);
         const grupos=[
           ["⚠️ Fuera de plazo",mias.filter(tareaVencida)],
-          ["🔥 Esta semana",mias.filter(t=>!tareaVencida(t)&&(["semana","curso","revision"].includes(t.estado)||(diasHasta(t.fecha_limite)!=null&&diasHasta(t.fecha_limite)<=7)))],
+          ["🔥 Esta semana",mias.filter(t=>!tareaVencida(t)&&(["semana","curso"].includes(t.estado)||(diasHasta(t.fecha_limite)!=null&&diasHasta(t.fecha_limite)<=7)))],
           ["🗓 Más adelante",mias.filter(t=>!tareaVencida(t)&&t.estado==="backlog"&&!(diasHasta(t.fecha_limite)!=null&&diasHasta(t.fecha_limite)<=7))],
-          ["👀 Me toca revisar",revisar],
           ["✅ Terminadas esta semana",filtradas.filter(t=>hechaEstaSemana(t)&&t.responsables.includes(yo))],
         ];
         if(!yo) return <div style={{fontSize:13,color:"#6B665F"}}>Inicia sesión con tu cuenta para ver tus tareas.</div>;
@@ -11916,7 +11898,6 @@ function TareasTab({projects, tareas, setTareas, recargar}){
             {[
               ["🗓","Planificación el viernes","En la Training Session del viernes cada uno pasa a “Esta semana” lo que se compromete a sacar. El % de compromiso de arriba dice cómo vamos."],
               ["✋",`Máx. ${LIMITE_EN_CURSO} en curso por persona`,"Mejor terminar que empezar. Si alguien ya tiene 2, la app avisa antes de meterle otra."],
-              ["👀","Revisión entre compañeros","Antes de “Hecho” otra persona la revisa. Así nada sale sin un segundo par de ojos."],
               ["▶","Horas desde la tarea","El botón ▶ de la tarjeta pone en marcha el contador de ⏱ Horas con el proyecto y la tarea ya puestos. Cada tarea suma sus horas reales frente a las previstas."],
               ["📁","Unido a los proyectos","Al elegir el proyecto, la app sugiere a su equipo como responsables y el progreso se ve en “Por proyecto”."],
               ["⚠️","Plazos a la vista","Las tarjetas fuera de plazo salen en naranja y se cuentan arriba para revisarlas en la siguiente TS."],
@@ -12822,7 +12803,7 @@ export default function Dashboard(){
   ];
   const iniSemEq=inicioSemanaEmpresa().getTime();
   const tareasEqHechas=(tareasEq||[]).filter(t=>t.estado==="hecho"&&t.hecha_en&&new Date(t.hecha_en).getTime()>=iniSemEq).length;
-  const tareasEqSemana=tareasEqHechas+(tareasEq||[]).filter(t=>["semana","curso","revision"].includes(t.estado)).length;
+  const tareasEqSemana=tareasEqHechas+(tareasEq||[]).filter(t=>["semana","curso"].includes(t.estado)).length;
   const tareasEqAbiertas=(tareasEq||[]).filter(t=>t.estado!=="hecho").length;
   const HERO={
     inicio:{antetitulo:`${hoyTxt} · Esto es lo que pasa hoy en ${EMPRESA}`,titulo:perfil.nombre?`¡Hola de nuevo, ${perfil.nombre.split(" ")[0]}!`:`¡Hola de nuevo!`,

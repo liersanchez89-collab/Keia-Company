@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-8",
+    fecha: "10/12/2026",
+    titulo: "✅ Tareas: sin revisión",
+    cambios: [
+      "Quitada la columna «Revisión» del tablero de tareas: ahora es Por hacer → Esta semana → En curso → Hecho.",
+      "Ya no hace falta que otra persona revise una tarea para pasarla a Hecho.",
+    ],
+  },
+  {
     id: "2026-12-10-7",
     fecha: "10/12/2026",
     titulo: "✅ Nueva pestaña: Tareas",

@@ -7,14 +7,14 @@ create table if not exists public.tareas_equipo (
   descripcion  text default '',
   proyecto     text default '',
   responsables jsonb not null default '[]'::jsonb,   -- ["Lier","Naroa"]
-  estado       text not null default 'backlog',       -- backlog | semana | curso | revision | hecho
+  estado       text not null default 'backlog',       -- backlog | semana | curso | hecho
   prioridad    text not null default 'media',         -- alta | media | baja
   fecha_limite date,
   estimacion   numeric,                               -- horas previstas
   checklist    jsonb not null default '[]'::jsonb,    -- [{id, texto, hecho}]
   orden        double precision not null default 0,
   creada_por   text,
-  revisor      text,
+  revisor      text,                                  -- (sin uso desde 10/12/2026: se quitó la revisión)
   hecha_en     timestamptz,
   creada_en    timestamptz not null default now(),
   actualizada_en timestamptz not null default now()
