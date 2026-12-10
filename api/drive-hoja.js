@@ -3,7 +3,7 @@
 //   POST /api/drive-hoja?id=<id>  con la sesión de quien aprueba y en el cuerpo
 //   { tickets: [{ nombre, tipo:"img", data (JPEG base64), w, h } | { nombre, tipo:"pdf"|"tal_cual", path }] }
 // Todo se guarda en PDF y cada cosa por separado, en
-// 02Finanzas / 03hoja de gastos / <año> / <mes> / <persona que creó la hoja desde su cuenta>:
+// 02Finanzas / 03hoja de gastos / <año> / <mes> / <Persona_Mes> (la persona que creó la hoja desde su cuenta):
 //   · Hoja de gastos - <Nombre> - <mes> - <total>.pdf
 //   · Ticket 1 - <Nombre> - <nombre del ticket>.pdf, Ticket 2…  (las fotos se pasan a PDF; los PDF van tal cual)
 // (solo si una foto no se pudo leer en el navegador, va tal cual se subió).
@@ -141,8 +141,8 @@ export default async function handler(req, res) {
       redirect: "follow",
       body: JSON.stringify({
         secret: process.env.DRIVE_SECRET,
-        ruta: ["02Finanzas", "03hoja de gastos", anio, mes, persona],
-        exactaDesde: 4, // la carpeta de la persona, con su nombre exacto
+        ruta: ["02Finanzas", "03hoja de gastos", anio, mes, `${persona}_${mes}`],
+        exactaDesde: 4, // la carpeta de la persona (Persona_Mes), con su nombre exacto
         descripcion: `Hoja de gastos de ${d.nombre || persona} · aprobada en la app KEIA por ${yo.nombre}`,
         archivos,
       }),

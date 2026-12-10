@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-6",
+    fecha: "10/12/2026",
+    titulo: "📁 Carpetas de hojas de gasto: Persona_Mes",
+    cambios: [
+      "En el Drive, la carpeta de cada persona dentro del mes se llama ahora Persona_Mes (p. ej. Asier Garcia_Noviembre).",
+    ],
+  },
+  {
     id: "2026-12-10-5",
     fecha: "10/12/2026",
     titulo: "📁 Hojas de gasto en su carpeta del Drive",

@@ -3401,7 +3401,7 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
               <button onClick={async()=>{
                 try{
                   const o=await guardarHojaEnDrive(s.id,datosSolicitud(s));
-                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en PDF, con cada ticket en su propio PDF (02Finanzas › 03hoja de gastos › año › mes › persona).");
+                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en PDF, con cada ticket en su propio PDF (02_FINANZAS › 03_HOJA DE GASTOS › año › mes › Persona_Mes).");
                 }catch(e){ alert("No se ha podido guardar en Drive: "+e.message); }
               }} title="Guarda esta hoja en el Drive del equipo (si ya está, no la repite)"
                 style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
