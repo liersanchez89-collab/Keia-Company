@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-4",
+    fecha: "10/12/2026",
+    titulo: "🛠️ Arreglado: descargar en PDF",
+    cambios: [
+      "Arreglado el error «Invalid margin array» al darle a ⬇ Descargar PDF en las hojas de gasto y en los libros de facturas.",
+    ],
+  },
+  {
     id: "2026-12-10-3",
     fecha: "10/12/2026",
     titulo: "📁 Hojas de gasto a Drive, solas",

@@ -567,13 +567,17 @@ async function descargarHtmlComoPdf(html,nombre,{horizontal=false,ancho=800}={})
     // Esperar a que carguen las imágenes (logo, etc.)
     await Promise.all(Array.from(doc.images).map(im=>im.complete?null:new Promise(r=>{ im.onload=im.onerror=r; setTimeout(r,4000); })));
     const archivo=String(nombre||"documento").replace(/\.(html?|xlsx|pdf)$/i,"")+".pdf";
-    await ifr.contentWindow.html2pdf().set({
-      margin:[6,6,6,6], filename:archivo,
+    // Las opciones se crean DENTRO del iframe: html2pdf comprueba "instanceof Array" y un array
+    // creado en la app no cuenta como array allí (de ahí el error "Invalid margin array")
+    const w=ifr.contentWindow;
+    const opciones=w.JSON.parse(JSON.stringify({
+      margin:6, filename:archivo,
       image:{type:"jpeg",quality:0.95},
       html2canvas:{scale:2,useCORS:true,backgroundColor:"#FFFFFF",windowWidth:ancho},
       jsPDF:{unit:"mm",format:"a4",orientation:horizontal?"landscape":"portrait"},
       pagebreak:{mode:["css","legacy"]},
-    }).from(doc.body).save();
+    }));
+    await w.html2pdf().set(opciones).from(doc.body).save();
   } finally { setTimeout(()=>ifr.remove(),1500); }
 }
 
