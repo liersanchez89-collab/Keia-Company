@@ -1,9 +1,13 @@
 // Guarda en el Drive del equipo cada hoja de gastos cuando la líder financiera (o un admin) la aprueba.
-// Lo llama la app justo después de aprobarla: POST /api/drive-hoja?id=<id de la solicitud> con la sesión
-// de quien aprueba. En Drive se crea FINANZAS / Hoja de Gastos / <año> / <mes> / <Nombre - mes - total> con:
-//   · la hoja en PDF (Google convierte el HTML de la hoja)
-//   · cada ticket/justificante tal cual se subió
-// Cada hoja se guarda una sola vez (marca drive_hoja|<id> en audit_progress).
+// Lo llama la app justo después de aprobarla (y el botón 📁 Guardar en Drive):
+//   POST /api/drive-hoja?id=<id>  con la sesión de quien aprueba y en el cuerpo
+//   { paginas: [{ nombre, data (JPEG en base64), w, h }], sueltos: [path] }
+// La app ya manda cada ticket como imagen ligera (los PDF, página a página), y aquí se junta
+// TODO en UN SOLO PDF: primero la hoja y después un ticket por página. En Drive queda en
+// FINANZAS / Hoja de Gastos / <año> / <mes> / <Nombre - mes - total> / Hoja de gastos - <Nombre> - <mes>.pdf
+// (solo si un ticket no se pudo convertir, ese va aparte tal cual se subió).
+// Cada hoja se guarda una sola vez (marca drive_hoja|<id> en audit_progress); si un intento se corta,
+// pasados 3 minutos se puede reintentar.
 export const config = { maxDuration: 60 };
 
 const SB_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -57,39 +61,64 @@ export default async function handler(req, res) {
     const [hoja] = await sb(`solicitudes_hoja_gasto?select=id,estado,datos,created_at&id=eq.${id}`);
     if (!hoja || hoja.estado !== "aprobada") return res.status(409).json({ error: "La hoja no está aprobada" });
 
-    // Una sola vez por hoja (si falla Drive, se quita la marca para poder reintentar)
+    // Una sola vez por hoja. La marca va "en_curso" hasta que Drive confirma; si un intento se quedó
+    // colgado (p. ej. se cortó por tiempo), pasados 3 minutos se puede volver a intentar
+    marca = `drive_hoja|${id}`;
+    const val = { estado: "en_curso", por: yo.nombre, cuando: new Date().toISOString() };
     const m = await sb("audit_progress?on_conflict=key", {
       method: "POST",
       headers: { Prefer: "resolution=ignore-duplicates,return=representation" },
-      body: JSON.stringify({ key: `drive_hoja|${id}`, val: { por: yo.nombre, cuando: new Date().toISOString() } }),
+      body: JSON.stringify({ key: marca, val }),
     });
-    if (!m?.length) return res.status(200).json({ ok: true, motivo: "Esta hoja ya está en Drive" });
-    marca = `drive_hoja|${id}`;
+    if (!m?.length) {
+      const [ya] = await sb(`audit_progress?select=val&key=eq.${encodeURIComponent(marca)}`);
+      const v = ya?.val || {};
+      marca = null; // no es nuestra: no se borra
+      if (v.estado !== "en_curso") return res.status(200).json({ ok: true, motivo: "Esta hoja ya está en Drive" });
+      if (Date.now() - new Date(v.cuando).getTime() < 3 * 60 * 1000)
+        return res.status(200).json({ ok: true, motivo: "Se está guardando ahora mismo en Drive" });
+      await sb(`audit_progress?key=eq.${encodeURIComponent(`drive_hoja|${id}`)}`, { method: "PATCH", body: JSON.stringify({ val }) });
+      marca = `drive_hoja|${id}`;
+    }
 
     let d = {}; try { d = JSON.parse(hoja.datos || "{}"); } catch {}
     const persona = limpio(d.nombre) || "Sin nombre";
     const { anio, mes } = mesDeLaHoja(d, hoja.created_at);
     const base = `${persona} - ${mes}`;
 
-    const archivos = [];
-    // La hoja en PDF: el HTML generado al enviarla, sin el bloque de fotos de tickets
-    // (los tickets van aparte como archivos, que en el PDF no se verían)
-    if (d.html) {
-      const html = String(d.html).replace(/<div class="tickets">[\s\S]*?<\/div><\/div>/, "");
-      archivos.push({ nombre: `Hoja de gastos - ${base}.pdf`, html });
-    }
-    // Tickets y justificantes
-    const tickets = Array.isArray(d.tickets) ? d.tickets : [];
-    for (let i = 0; i < tickets.length; i++) {
-      const t = tickets[i];
-      const path = String(t.path || "");
-      if (!path.startsWith("hojas/")) continue;
+    let body = req.body || {};
+    if (typeof body === "string") { try { body = JSON.parse(body); } catch { body = {}; } }
+    const paginas = (Array.isArray(body.paginas) ? body.paginas : [])
+      .filter(p => p && typeof p.data === "string" && /^[A-Za-z0-9+/=]+$/.test(p.data.slice(0, 200)));
+    const sueltos = (Array.isArray(body.sueltos) ? body.sueltos : []).map(String).filter(x => x.startsWith("hojas/"));
+
+    // Página de cada ticket, encajada en un A4
+    const esc = t => String(t || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const paginasHtml = paginas.map((p, i) => {
+      const w0 = +p.w || 600, h0 = +p.h || 800, k = Math.min(620 / w0, 860 / h0, 1.5);
+      return `<div style="page-break-before:always;text-align:center">
+<p style="font-family:Arial,sans-serif;font-size:11px;font-weight:bold;margin:0 0 8px">Ticket ${i + 1} de ${paginas.length} · ${esc(persona)} · ${esc(p.nombre)}</p>
+<img src="data:image/jpeg;base64,${p.data}" width="${Math.round(w0 * k)}" height="${Math.round(h0 * k)}"/>
+</div>`;
+    }).join("\n");
+
+    // La hoja (el HTML generado al enviarla) sin su bloque de miniaturas, y detrás los tickets
+    let html = String(d.html || "");
+    if (!html) throw new Error("La hoja no tiene el documento generado");
+    const iT = html.indexOf('<div class="tickets">');
+    const iFin = html.lastIndexOf("</div></body>");
+    if (iT >= 0 && iFin > iT) html = html.slice(0, iT) + html.slice(iFin);
+    const iCierre = html.lastIndexOf("</body>");
+    html = iCierre >= 0 ? html.slice(0, iCierre) + paginasHtml + html.slice(iCierre) : html + paginasHtml;
+
+    const archivos = [{ nombre: `Hoja de gastos - ${base}.pdf`, html }];
+    // Solo lo que no se pudo convertir en el navegador va aparte, tal cual
+    for (const path of sueltos) {
       const f = await fetch(`${SB_URL}/storage/v1/object/${BUCKET}/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
       if (!f.ok) { console.warn("ticket no encontrado", path); continue; }
       const mime = f.headers.get("content-type") || "application/octet-stream";
-      archivos.push({ nombre: `Ticket ${i + 1} - ${persona} - ${limpio(t.nombre) || "justificante"}`, mime, data: Buffer.from(await f.arrayBuffer()).toString("base64") });
+      archivos.push({ nombre: `Ticket - ${persona} - ${limpio(path.split("/").pop().replace(/^\d+_\d+_/, ""))}`, mime, data: Buffer.from(await f.arrayBuffer()).toString("base64") });
     }
-    if (!archivos.length) throw new Error("La hoja no tiene nada que guardar");
 
     const r = await fetch(process.env.DRIVE_SCRIPT_URL, {
       method: "POST",
@@ -105,7 +134,10 @@ export default async function handler(req, res) {
     const txt = await r.text();
     let out = {}; try { out = JSON.parse(txt); } catch { out = { error: txt.slice(0, 200) }; }
     if (!r.ok || !out.ok) throw new Error(out.error || `Drive ${r.status}`);
-    return res.status(200).json({ ok: true, carpeta: out.carpeta, archivos: archivos.length });
+    await sb(`audit_progress?key=eq.${encodeURIComponent(marca)}`, {
+      method: "PATCH", body: JSON.stringify({ val: { ...val, estado: "hecho", url: out.url || "", tickets: paginas.length } }),
+    }).catch(() => {});
+    return res.status(200).json({ ok: true, carpeta: out.carpeta, url: out.url, tickets: paginas.length, aparte: archivos.length - 1 });
   } catch (e) {
     console.error(e);
     if (marca) await sb(`audit_progress?key=eq.${encodeURIComponent(marca)}`, { method: "DELETE" }).catch(() => {});

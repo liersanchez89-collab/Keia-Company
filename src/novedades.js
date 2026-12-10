@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-2",
+    fecha: "10/12/2026",
+    titulo: "📁 Hojas de gasto en Drive: todo en un solo PDF",
+    cambios: [
+      "Al aprobar una hoja de gastos, en el Drive del equipo se guarda UN SOLO PDF con la hoja y, detrás, todos los tickets (uno por página). Los tickets en PDF también se meten dentro.",
+      "Las fotos de los tickets se aligeran antes de subirlas: así ya no falla con las hojas que tienen muchas fotos (por eso faltaban algunas en Drive).",
+      "Si algo falla al guardarla en Drive, sale un aviso y se puede reintentar con 📁 Guardar en Drive.",
+    ],
+  },
+  {
     id: "2026-12-10-1",
     fecha: "10/12/2026",
     titulo: "📋 Fechas más visibles en las hojas de gasto",

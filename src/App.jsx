@@ -466,6 +466,74 @@ function LinkInp({value,onChange,placeholder}){
     </div>
   );
 }
+// ── Hoja de gastos → Drive en UN SOLO PDF (hoja + todos los tickets) ─────────────
+// Las fotos de móvil pesan 2-3 MB cada una y así la copia a Drive fallaba (o se cortaba).
+// Aquí, en el navegador de quien aprueba, cada ticket se convierte en una imagen ligera
+// (los tickets en PDF se pasan a imagen página a página) y el servidor lo junta todo en un PDF.
+let _pdfjs=null;
+async function cargarPdfjs(){
+  if(_pdfjs) return _pdfjs;
+  const base="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
+  const m=await import(/* @vite-ignore */ base+"pdf.min.mjs");
+  m.GlobalWorkerOptions.workerSrc=base+"pdf.worker.min.mjs";
+  return (_pdfjs=m);
+}
+async function blobDeTicket(t){
+  if(t.path){ const {data,error}=await sb.storage.from("hoja_gasto").download(t.path); if(!error&&data) return data; }
+  const r=await fetch(t.url); if(!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob();
+}
+function aJpeg(fuente,ancho,alto,lado,calidad){
+  const k=Math.min(1,lado/Math.max(ancho,alto));
+  const w=Math.max(1,Math.round(ancho*k)), h=Math.max(1,Math.round(alto*k));
+  const c=document.createElement("canvas"); c.width=w; c.height=h;
+  const ctx=c.getContext("2d"); ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,w,h); ctx.drawImage(fuente,0,0,w,h);
+  return {data:c.toDataURL("image/jpeg",calidad).split(",")[1],w,h};
+}
+async function ticketsParaDrive(tickets,lado,calidad){
+  const paginas=[], sueltos=[];
+  for(const t of (tickets||[])){
+    if(!t||!(t.path||t.url)) continue;
+    const nombre=t.nombre||"justificante";
+    try{
+      const blob=await blobDeTicket(t);
+      const esPdf=/pdf/i.test(blob.type)||/\.pdf$/i.test(t.path||t.nombre||"");
+      if(esPdf){
+        const pdfjs=await cargarPdfjs();
+        const doc=await pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
+        for(let p=1;p<=doc.numPages;p++){
+          const pag=await doc.getPage(p);
+          const vp0=pag.getViewport({scale:1}); const vp=pag.getViewport({scale:Math.min(3,lado/Math.max(vp0.width,vp0.height))});
+          const c=document.createElement("canvas"); c.width=Math.round(vp.width); c.height=Math.round(vp.height);
+          const ctx=c.getContext("2d"); ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,c.width,c.height);
+          await pag.render({canvasContext:ctx,viewport:vp}).promise;
+          paginas.push({nombre:doc.numPages>1?`${nombre} (pág. ${p})`:nombre,...aJpeg(c,c.width,c.height,lado,calidad)});
+        }
+      } else {
+        const bmp=await createImageBitmap(blob);
+        paginas.push({nombre,...aJpeg(bmp,bmp.width,bmp.height,lado,calidad)});
+        bmp.close?.();
+      }
+    }catch(e){ console.warn("ticket → PDF",nombre,e); if(t.path) sueltos.push(t.path); }
+  }
+  return {paginas,sueltos};
+}
+// Manda la hoja aprobada al Drive del equipo. Devuelve la respuesta del servidor ({ok, motivo?...})
+async function guardarHojaEnDrive(id,datos){
+  const tickets=(datos&&datos.tickets)||[];
+  let cuerpo={paginas:[],sueltos:[]};
+  // Que todo quepa en una petición (máx. ~4 MB): si pesa demasiado, más pequeño
+  for(const [lado,calidad] of [[1600,0.72],[1200,0.6],[900,0.5]]){
+    cuerpo=await ticketsParaDrive(tickets,lado,calidad);
+    if(JSON.stringify(cuerpo).length<3_300_000) break;
+  }
+  const {data}=await sb.auth.getSession();
+  const r=await fetch(`/api/drive-hoja?id=${id}`,{method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
+    body:JSON.stringify(cuerpo)});
+  const o=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(o.error||`Error ${r.status}`);
+  return o;
+}
 async function uploadFacturaPdf(file,tipo){
   const safe=(file.name||"factura.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w.\-]+/g,"_");
   const path=`facturas/${Date.now()}_${safe}`;
@@ -3289,11 +3357,8 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
             {unlocked&&s.estado==="aprobada"&&(
               <button onClick={async()=>{
                 try{
-                  const {data}=await sb.auth.getSession();
-                  const r=await fetch(`/api/drive-hoja?id=${s.id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}});
-                  const o=await r.json().catch(()=>({}));
-                  if(!r.ok) throw new Error(o.error||`Error ${r.status}`);
-                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo (FINANZAS › Hoja de Gastos › año › mes).");
+                  const o=await guardarHojaEnDrive(s.id,datosSolicitud(s));
+                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en un solo PDF (FINANZAS › Hoja de Gastos › año › mes).");
                 }catch(e){ alert("No se ha podido guardar en Drive: "+e.message); }
               }} title="Guarda esta hoja en el Drive del equipo (si ya está, no la repite)"
                 style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
@@ -3708,8 +3773,9 @@ ${form.tickets&&form.tickets.length>0?`
     if(estado==="aprobada"||estado==="rechazada") sb.auth.getSession().then(({data})=>fetch(`/api/aviso-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
       .then(r=>r?.json?.()).then(r=>console.log("📣 aviso hoja aprobada",r)).catch(e=>console.error("❌ aviso hoja",e));
     // Al aprobarla se guarda también en el Drive del equipo (FINANZAS / Hoja de Gastos / año), una sola vez
-    if(estado==="aprobada") sb.auth.getSession().then(({data})=>fetch(`/api/drive-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
-      .then(r=>r?.json?.()).then(r=>console.log("📁 hoja en Drive",r)).catch(e=>console.error("❌ hoja a Drive",e));
+    if(estado==="aprobada"){ const sh=solicitudes.find(x=>x.id===id);
+      guardarHojaEnDrive(id,sh?datosSolicitud(sh):{}).then(r=>console.log("📁 hoja en Drive",r))
+        .catch(e=>{ console.error("❌ hoja a Drive",e); alert("La hoja está aprobada, pero no se ha podido guardar en Drive ("+e.message+"). Dale a 📁 Guardar en Drive para reintentarlo."); }); }
     if(estado==="aprobada"){ const s=solicitudes.find(x=>x.id===id); if(s&&!datosSolicitud(s).hoja_id){ procesadas.current.add(s.id); const igual=hojaParecida(s); if(igual) guardarEnlace(s,igual.id); else añadirAHojas(s); } }
   }
 
