@@ -17,7 +17,8 @@ export const NOVEDADES = [
     titulo: "📁 Hojas de gasto en su carpeta del Drive",
     cambios: [
       "Las hojas de gasto aprobadas se guardan ahora en el Drive del equipo en 02Finanzas › 03hoja de gastos › año › mes › la carpeta de la persona que creó la hoja desde su cuenta.",
-      "Todas las hojas ya aprobadas se vuelven a guardar solas en ese sitio.",
+      "Todas las hojas ya aprobadas se han vuelto a guardar en ese sitio.",
+      "Las facturas que se suben a la app van ahora a 02_FINANZAS › 02_FACTURAS › Facturas Emitidas / facturas recibidas.",
     ],
   },
   {

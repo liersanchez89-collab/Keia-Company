@@ -34,10 +34,11 @@ export default async function handler(req, res) {
     if (!f.ok) return res.status(404).json({ error: "No se encuentra el PDF" });
     const data = Buffer.from(await f.arrayBuffer()).toString("base64");
 
-    // Carpeta: Finanzas / Facturas / Facturas emitidas (ingresos) o Facturas recibidas (gastos)
+    // Carpeta: 02_FINANZAS / 02_FACTURAS / Facturas Emitidas (ingresos) o facturas recibidas (gastos)
+    // (el Apps Script encuentra las carpetas aunque cambien mayúsculas, espacios o guiones bajos)
     const tipo = String(body?.tipo || "");
     if (!["ingresos", "gastos"].includes(tipo)) return res.status(400).json({ error: "Falta el tipo de factura" });
-    const ruta = ["Finanzas", "Facturas", tipo === "ingresos" ? "Facturas emitidas" : "Facturas recibidas"];
+    const ruta = ["02_FINANZAS", "02_FACTURAS", tipo === "ingresos" ? "Facturas emitidas" : "Facturas recibidas"];
     // Nombre en Drive: "Nombre de quien la sube - AAAA-MM-DD - nombre original.pdf"
     const fecha = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }); // AAAA-MM-DD
     const original = path.replace(/^facturas\/\d+_/, "");

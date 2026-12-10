@@ -2,7 +2,7 @@
 // Instalado en script.google.com con la cuenta lier.sanchez@alumni.mondragon.edu,
 // proyecto "KEIA - Facturas a Drive", publicado como aplicación web (Ejecutar como: Yo,
 // Acceso: Cualquier usuario). Su URL /exec está en Vercel como DRIVE_SCRIPT_URL.
-// Facturas: FINANZAS / Facturas / Facturas emitidas o Facturas recibidas, con el nombre de quien la subió.
+// Facturas: 02_FINANZAS / 02_FACTURAS / Facturas Emitidas o facturas recibidas, con el nombre de quien la subió.
 // Hojas de gastos aprobadas (desde 10/12/2026): 02Finanzas / 03hoja de gastos / año / mes / <persona que la creó>,
 // todo en PDF: la hoja y cada ticket por separado.
 // Las carpetas se buscan sin fijarse en mayúsculas, tildes, espacios, puntos o guiones ("02 Finanzas", "02. FINANZAS"
