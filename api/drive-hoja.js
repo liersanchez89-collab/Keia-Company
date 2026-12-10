@@ -3,8 +3,8 @@
 //   POST /api/drive-hoja?id=<id>  con la sesión de quien aprueba y en el cuerpo
 //   { tickets: [{ nombre, tipo:"img", data (JPEG base64), w, h } | { nombre, tipo:"pdf"|"tal_cual", path }] }
 // Todo se guarda en PDF y cada cosa por separado, en
-// FINANZAS / Hoja de Gastos / <año> / <mes> / <Nombre - mes - total>:
-//   · Hoja de gastos - <Nombre> - <mes>.pdf
+// 02Finanzas / 03hoja de gastos / <año> / <mes> / <persona que creó la hoja desde su cuenta>:
+//   · Hoja de gastos - <Nombre> - <mes> - <total>.pdf
 //   · Ticket 1 - <Nombre> - <nombre del ticket>.pdf, Ticket 2…  (las fotos se pasan a PDF; los PDF van tal cual)
 // (solo si una foto no se pudo leer en el navegador, va tal cual se subió).
 // Cada hoja se guarda una sola vez (marca drive_hoja|<id> en audit_progress); si un intento se corta,
@@ -59,7 +59,7 @@ export default async function handler(req, res) {
     // La hoja tiene que existir y estar aprobada
     const id = parseInt(req.query?.id, 10);
     if (!id) return res.status(400).json({ error: "Falta el id" });
-    const [hoja] = await sb(`solicitudes_hoja_gasto?select=id,estado,datos,created_at&id=eq.${id}`);
+    const [hoja] = await sb(`solicitudes_hoja_gasto?select=id,estado,datos,created_at,autor&id=eq.${id}`);
     if (!hoja || hoja.estado !== "aprobada") return res.status(409).json({ error: "La hoja no está aprobada" });
 
     // Una sola vez por hoja. La marca va "en_curso" hasta que Drive confirma; si un intento se quedó
@@ -82,8 +82,18 @@ export default async function handler(req, res) {
       marca = `drive_hoja|${id}`;
     }
 
+    // El Apps Script tiene que estar actualizado (carpetas 02Finanzas / 03hoja de gastos): si no, no se guarda
+    // nada (la app lo reintenta sola más tarde)
+    const vr = await fetch(process.env.DRIVE_SCRIPT_URL, {
+      method: "POST", headers: { "Content-Type": "text/plain" }, redirect: "follow",
+      body: JSON.stringify({ secret: process.env.DRIVE_SECRET, accion: "version" }),
+    });
+    let ver = {}; try { ver = JSON.parse(await vr.text()); } catch {}
+    if (!ver.ok || !(ver.version >= 2)) throw new Error("Falta actualizar el Apps Script de Drive (versión 2)");
+
     let d = {}; try { d = JSON.parse(hoja.datos || "{}"); } catch {}
-    const persona = limpio(d.nombre) || "Sin nombre";
+    // Carpeta de la persona que creó la hoja desde su cuenta de KEIA (las antiguas sin autor: el nombre de la hoja)
+    const persona = limpio(hoja.autor || d.nombre) || "Sin nombre";
     const { anio, mes } = mesDeLaHoja(d, hoja.created_at);
     const base = `${persona} - ${mes}`;
 
@@ -99,7 +109,7 @@ export default async function handler(req, res) {
     const iT = html.indexOf('<div class="tickets">');
     const iFin = html.lastIndexOf("</div></body>");
     if (iT >= 0 && iFin > iT) html = html.slice(0, iT) + html.slice(iFin);
-    const archivos = [{ nombre: `Hoja de gastos - ${base}.pdf`, html }];
+    const archivos = [{ nombre: `Hoja de gastos - ${base} - ${eur(d.total)}.pdf`, html }];
 
     // Cada ticket en su propio PDF
     const esc = t => String(t || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -131,7 +141,8 @@ export default async function handler(req, res) {
       redirect: "follow",
       body: JSON.stringify({
         secret: process.env.DRIVE_SECRET,
-        ruta: ["FINANZAS", "Hoja de Gastos", anio, mes, `${base} - ${eur(d.total)}`],
+        ruta: ["02Finanzas", "03hoja de gastos", anio, mes, persona],
+        exactaDesde: 4, // la carpeta de la persona, con su nombre exacto
         descripcion: `Hoja de gastos de ${d.nombre || persona} · aprobada en la app KEIA por ${yo.nombre}`,
         archivos,
       }),

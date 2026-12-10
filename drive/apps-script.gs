@@ -3,8 +3,11 @@
 // proyecto "KEIA - Facturas a Drive", publicado como aplicación web (Ejecutar como: Yo,
 // Acceso: Cualquier usuario). Su URL /exec está en Vercel como DRIVE_SCRIPT_URL.
 // Facturas: FINANZAS / Facturas / Facturas emitidas o Facturas recibidas, con el nombre de quien la subió.
-// Hojas de gastos aprobadas: FINANZAS / Hoja de Gastos / año / mes / <persona - mes - total> (PDF + tickets).
-// Si alguna carpeta no existe, se crea.
+// Hojas de gastos aprobadas (desde 10/12/2026): 02Finanzas / 03hoja de gastos / año / mes / <persona que la creó>,
+// todo en PDF: la hoja y cada ticket por separado.
+// Las carpetas se buscan sin fijarse en mayúsculas, tildes, espacios, puntos o guiones ("02 Finanzas", "02. FINANZAS"
+// y "02Finanzas" son la misma); si no existe ninguna parecida, se crea.
+// { accion: "version" } devuelve la versión del script: la app la comprueba antes de guardar hojas.
 // Google Calendar (desde dic 2026): con { accion: "calendario_eventos", cal, desde, hasta } devuelve los eventos
 // del calendario de la persona (cal = su correo), y con { accion: "calendario_crear", cal, titulo, fecha, descripcion }
 // crea un evento de día completo en él. Al añadir esto hay que autorizar el permiso de Calendar una vez y publicar una versión nueva
@@ -12,6 +15,7 @@
 // SECRETO tiene que ser igual que DRIVE_SECRET en Vercel (NO se sube a GitHub: repo público).
 
 const CARPETA_ID = "0AEBExL2YDxRwUk9PVA";
+const VERSION = 2;
 const SECRETO = "LA_MISMA_QUE_DRIVE_SECRET_EN_VERCEL";
 // Cada persona ve SU calendario: la app manda en d.cal el correo con el que ha entrado.
 // El de esta cuenta se lee directamente; el de los demás solo si lo han compartido con esta cuenta
@@ -55,11 +59,20 @@ function calendarioCrear(d) {
   return { ok: true, id: ev.getId() };
 }
 
-// Busca una subcarpeta sin fijarse en mayúsculas, tildes ni espacios de más; si no existe, la crea
-function subcarpeta(padre, nombre) {
-  const norm = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+// Busca una subcarpeta parecida (sin mayúsculas, tildes, espacios ni signos); si no existe, la crea.
+// Primero el nombre igual; si no (y no se pide exacta), una que empiece o acabe igual ("11 Noviembre" vale para "Noviembre").
+function subcarpeta(padre, nombre, soloExacta) {
+  const norm = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const buscado = norm(nombre);
+  const todas = [];
   const it = padre.getFolders();
-  while (it.hasNext()) { const f = it.next(); if (norm(f.getName()) === norm(nombre)) return f; }
+  while (it.hasNext()) todas.push(it.next());
+  const igual = todas.filter(f => norm(f.getName()) === buscado)[0];
+  if (igual) return igual;
+  if (!soloExacta && buscado.length >= 4) {
+    const parecida = todas.filter(f => { const n = norm(f.getName()); return n.endsWith(buscado) || n.startsWith(buscado); })[0];
+    if (parecida) return parecida;
+  }
   return padre.createFolder(nombre);
 }
 
@@ -69,8 +82,12 @@ function doPost(e) {
     if (d.secret !== SECRETO) return salida({ ok: false, error: "No autorizado" });
     if (d.accion === "calendario_eventos") return salida(calendarioEventos(d));
     if (d.accion === "calendario_crear") return salida(calendarioCrear(d));
+    if (d.accion === "version") return salida({ ok: true, version: VERSION });
     let carpeta = DriveApp.getFolderById(CARPETA_ID);
-    (d.ruta || []).forEach(function (nombre) { carpeta = subcarpeta(carpeta, nombre); });
+    // d.exactaDesde: a partir de ese nivel la carpeta tiene que llamarse igual (p. ej. la de la persona,
+    // para que "Asier" no acabe en la de "Asier Garcia")
+    const desde = typeof d.exactaDesde === "number" ? d.exactaDesde : 99;
+    (d.ruta || []).forEach(function (nombre, i) { carpeta = subcarpeta(carpeta, nombre, i >= desde); });
     // Formato antiguo (facturas): un solo PDF en d.data. Nuevo: lista d.archivos
     const archivos = d.archivos || [{ nombre: d.nombre, mime: "application/pdf", data: d.data }];
     let url = "";

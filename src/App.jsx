@@ -3401,7 +3401,7 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
               <button onClick={async()=>{
                 try{
                   const o=await guardarHojaEnDrive(s.id,datosSolicitud(s));
-                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en PDF, con cada ticket en su propio PDF (FINANZAS › Hoja de Gastos › año › mes).");
+                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en PDF, con cada ticket en su propio PDF (02Finanzas › 03hoja de gastos › año › mes › persona).");
                 }catch(e){ alert("No se ha podido guardar en Drive: "+e.message); }
               }} title="Guarda esta hoja en el Drive del equipo (si ya está, no la repite)"
                 style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
@@ -3815,7 +3815,7 @@ ${form.tickets&&form.tickets.length>0?`
     // Al aprobarla se avisa a todo el equipo con una notificación (una sola vez por hoja)
     if(estado==="aprobada"||estado==="rechazada") sb.auth.getSession().then(({data})=>fetch(`/api/aviso-hoja?id=${id}`,{method:"POST",headers:{Authorization:`Bearer ${data?.session?.access_token||""}`}}))
       .then(r=>r?.json?.()).then(r=>console.log("📣 aviso hoja aprobada",r)).catch(e=>console.error("❌ aviso hoja",e));
-    // Al aprobarla se guarda también en el Drive del equipo (FINANZAS / Hoja de Gastos / año), una sola vez
+    // Al aprobarla se guarda también en el Drive del equipo (02Finanzas / 03hoja de gastos / año / mes / persona), una sola vez
     if(estado==="aprobada"){ const sh=solicitudes.find(x=>x.id===id);
       _driveEnCurso.add(id);
       guardarHojaEnDrive(id,sh?datosSolicitud(sh):{}).finally(()=>_driveEnCurso.delete(id)).then(r=>console.log("📁 hoja en Drive",r))

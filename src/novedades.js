@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-5",
+    fecha: "10/12/2026",
+    titulo: "📁 Hojas de gasto en su carpeta del Drive",
+    cambios: [
+      "Las hojas de gasto aprobadas se guardan ahora en el Drive del equipo en 02Finanzas › 03hoja de gastos › año › mes › la carpeta de la persona que creó la hoja desde su cuenta.",
+      "Todas las hojas ya aprobadas se vuelven a guardar solas en ese sitio.",
+    ],
+  },
+  {
     id: "2026-12-10-4",
     fecha: "10/12/2026",
     titulo: "🛠️ Arreglado: descargar en PDF",
