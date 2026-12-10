@@ -4640,7 +4640,7 @@ function HorasEnDirecto({lista,cargando,projColorMap,getMemberColor,soyAdmin,onP
   );
 }
 
-function HorasTab({projects, tareas}){
+function HorasTab({projects}){
   const [entries,setEntries,recargar]=useHoras();
   // Cada uno registra sus horas con su propio perfil; solo los admin pueden cambiar de persona.
   const [persona,setPersonaRaw]=useState(()=>{
@@ -4650,7 +4650,6 @@ function HorasTab({projects, tareas}){
   const setPersona=p=>{ if(perfil.rol!=="admin"&&p!==perfil.nombre) return; setPersonaRaw(p); if(p!==TODOS){ try{ localStorage.setItem("blesk_horas_persona",p); }catch{} } };
   const [proyecto,setProyecto]=useState("");
   const [desc,setDesc]=useState("");
-  const [tareaSel,setTareaSel]=useState("");   // tarea del tablero ✅ Tareas a la que van estas horas
   const [facturable,setFacturableRaw]=useState(()=>{ try{ return localStorage.getItem("blesk_horas_fact")!=="0"; }catch{ return true; } });
   const setFacturable=v=>{ setFacturableRaw(v); try{ localStorage.setItem("blesk_horas_fact",v?"1":"0"); }catch{} };
   const [modo,setModo]=useState("timer");
@@ -4709,7 +4708,7 @@ function HorasTab({projects, tareas}){
     horasGuardar(nuevos).catch(errorGuardar);
   }
   const cerrar=(e,cuando)=>({...e,fin:cuando.toISOString(),segundos:Math.max(0,Math.round((cuando.getTime()-new Date(e.inicio).getTime())/1000)),enCurso:false});
-  function empezar(pr=proyecto,de=desc,fa=facturable,ta=tareaSel){
+  function empezar(pr=proyecto,de=desc,fa=facturable){
     const ahora=new Date();
     if(esTodos){
       // Un temporizador para cada miembro; si alguien ya tenía uno en marcha, se cierra
@@ -4721,8 +4720,8 @@ function HorasTab({projects, tareas}){
       return;
     }
     if(enMarcha) parar(enMarcha,ahora);
-    guardar({id:nuevoIdHoras(),persona,proyecto:pr,descripcion:de.trim(),facturable:!!fa,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true,...(ta?{tarea:ta}:{})});
-    setProyecto(pr); setDesc(de); setFacturable(!!fa); setTareaSel("");
+    guardar({id:nuevoIdHoras(),persona,proyecto:pr,descripcion:de.trim(),facturable:!!fa,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true});
+    setProyecto(pr); setDesc(de); setFacturable(!!fa);
   }
   function parar(e,cuando=new Date()){
     if(e.grupo&&esTodos){
@@ -4745,10 +4744,10 @@ function HorasTab({projects, tareas}){
     if(b){ let fin=new Date(y,mo-1,d,b[0],b[1]); if(fin<=ini) fin=new Date(fin.getTime()+864e5); segs=(fin-ini)/1000; }
     else segs=parseDuracion(mDur);
     if(!(segs>0)){ alert("Pon la hora de fin o la duración (por ejemplo 1:30 o 1,5)"); return; }
-    const base={proyecto,descripcion:desc.trim(),facturable,inicio:ini.toISOString(),fin:new Date(ini.getTime()+segs*1000).toISOString(),segundos:Math.round(segs),enCurso:false,...(tareaSel&&!esTodos?{tarea:tareaSel}:{})};
+    const base={proyecto,descripcion:desc.trim(),facturable,inicio:ini.toISOString(),fin:new Date(ini.getTime()+segs*1000).toISOString(),segundos:Math.round(segs),enCurso:false};
     if(esTodos){ const grupo=nuevoIdHoras(); guardarVarios(nombresEquipo.map(n=>({...base,id:nuevoIdHoras(),persona:n,grupo}))); }
     else guardar({id:nuevoIdHoras(),persona,...base});
-    setDesc(""); setMFin(""); setMDur(""); setMIni(b?mFin:""); setTareaSel("");
+    setDesc(""); setMFin(""); setMDur(""); setMIni(b?mFin:"");
   }
   function borrar(e){
     if(!esTodos&&e.persona!==persona){ alert(`Solo ${e.persona} puede borrar sus horas. Elige su perfil arriba para hacerlo.`); return; }
@@ -4897,7 +4896,6 @@ function HorasTab({projects, tareas}){
             <div style={{flex:1,minWidth:200}}>
               <div style={{fontSize:13,fontWeight:700,color:"#171717",fontFamily:FONT_TITULOS}}>{enMarcha.descripcion||"(sin descripción)"}</div>
               <div style={{fontSize:11,color:projColorMap[enMarcha.proyecto]||"#6B665F",fontWeight:600}}>{enMarcha.proyecto||"Sin proyecto"} · desde las {hhmm(enMarcha.inicio)}</div>
-              {enMarcha.tarea&&(tareas||[]).some(t=>t.id===enMarcha.tarea)&&<div style={{fontSize:11,color:"#3D3A36",marginTop:2}}>✅ Tarea: {(tareas||[]).find(t=>t.id===enMarcha.tarea).titulo}</div>}
               <div style={{marginTop:8}}>
                 <FactSwitch value={!!enMarcha.facturable} onChange={v=>{
                   if(esTodos&&enMarcha.grupo) guardarVarios(lista.filter(x=>x.enCurso&&x.grupo===enMarcha.grupo).map(x=>({...x,facturable:v})));
@@ -4911,20 +4909,6 @@ function HorasTab({projects, tareas}){
           </div>
         ):(
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
-            {!esTodos&&(tareas||[]).some(t=>t.estado!=="hecho")&&(()=>{
-              const abiertas=(tareas||[]).filter(t=>t.estado!=="hecho");
-              const mias=abiertas.filter(t=>t.responsables.includes(persona)), otras=abiertas.filter(t=>!t.responsables.includes(persona));
-              return(
-                <div style={{flex:"1 1 180px"}}>
-                  <div style={lbl}>✅ Tarea (opcional)</div>
-                  <select value={tareaSel} onChange={e=>{ const id=e.target.value; setTareaSel(id); const t=abiertas.find(x=>x.id===id); if(t){ setDesc(t.titulo); setProyecto(t.proyecto||""); } }} style={{...inp,width:"100%"}}>
-                    <option value="">Sin tarea</option>
-                    {mias.length>0&&<optgroup label={`Tareas de ${persona}`}>{mias.map(t=><option key={t.id} value={t.id}>{t.titulo}</option>)}</optgroup>}
-                    {otras.length>0&&<optgroup label="Otras del equipo">{otras.map(t=><option key={t.id} value={t.id}>{t.titulo}</option>)}</optgroup>}
-                  </select>
-                </div>
-              );
-            })()}
             <div style={{flex:"2 1 220px"}}>
               <div style={lbl}>¿En qué estás trabajando?</div>
               <input value={desc} onChange={e=>setDesc(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter") modo==="timer"?empezar():añadirManual(); }} placeholder="Descripción (opcional)" style={{...inp,width:"100%"}}/>
@@ -5003,7 +4987,7 @@ function HorasTab({projects, tareas}){
                 <span onClick={()=>cambiarHoras(e)} title="Cambiar horas" style={{fontSize:11,color:"#6B665F",cursor:"pointer",whiteSpace:"nowrap"}}>{hhmm(e.inicio)} – {e.enCurso?"ahora":hhmm(e.fin||e.inicio)}</span>
                 <span onClick={()=>cambiarHoras(e)} style={{fontSize:12.5,fontWeight:800,color:e.enCurso?"#059669":"#171717",minWidth:62,textAlign:"right",fontVariantNumeric:"tabular-nums",cursor:"pointer"}}>{e.enCurso?fmtReloj(horasSegs(e)):fmtHoras(horasSegs(e))}</span>
                 {e.origen==="clockify"&&<span title="Traído de Clockify" style={{fontSize:9,color:"#7F7973"}}>CK</span>}
-                {!e.enCurso&&e.persona===persona&&<button onClick={()=>empezar(e.proyecto||"",e.descripcion||"",!!e.facturable,e.tarea||"")} title="Seguir con esto" style={{background:"none",border:"none",color:"#059669",cursor:"pointer",fontSize:13}}>▶</button>}
+                {!e.enCurso&&e.persona===persona&&<button onClick={()=>empezar(e.proyecto||"",e.descripcion||"",!!e.facturable)} title="Seguir con esto" style={{background:"none",border:"none",color:"#059669",cursor:"pointer",fontSize:13}}>▶</button>}
                 {(esTodos||e.persona===persona)
                   ?<button onClick={()=>borrar(e)} title="Borrar" style={{background:"none",border:"none",color:"#A19B93",cursor:"pointer",fontSize:13}}>✕</button>
                   :<span title={`Solo se puede borrar desde el perfil de ${e.persona}`} style={{width:22,textAlign:"center",fontSize:10,color:"#A19B93"}}>🔒</span>}
@@ -11479,8 +11463,8 @@ function EvaluacionesTab() {
 // borrar es de quien la creó o de un admin; los visitantes solo miran.
 // Método: el viernes (Training Session) se pasa de "Por hacer" a "Esta semana" lo que nos
 // comprometemos a sacar esa semana de empresa (viernes 9:00 → viernes 8:59). Máx. 2 tareas
-// "En curso" por persona. Las horas se cuentan
-// desde la propia tarjeta (▶) y quedan unidas a la tarea en ⏱ Horas.
+// "En curso" por persona. Cada tarea tiene su propio contador (▶ en la tarjeta, tabla
+// tareas_tiempo), totalmente separado de ⏱ Horas: no suma en las horas de la semana ni al revés.
 const TAREA_COLS=[
   {id:"backlog", label:"Por hacer",   icono:"📥", ayuda:"Todo lo pendiente. Aún no tiene semana."},
   {id:"semana",  label:"Esta semana", icono:"📌", ayuda:"Lo que nos comprometemos a sacar esta semana (se decide el viernes)."},
@@ -11512,6 +11496,27 @@ function useTareasEquipo(){
   },[recargar]);
   return [tareas,setTareas,recargar];
 }
+// Contador propio de las tareas (tabla tareas_tiempo). No toca el registro de ⏱ Horas.
+function useTiempoTareas(){
+  const [ses,setSes]=useState([]);
+  const recargar=useCallback(()=>sb.from("tareas_tiempo").select("*").then(({data,error})=>{ if(!error) setSes(data||[]); }),[]);
+  useEffect(()=>{
+    recargar();
+    const ch=sb.channel("rt:tareas_tiempo_"+Math.random().toString(36).slice(2,7))
+      .on("postgres_changes",{event:"*",schema:"public",table:"tareas_tiempo"},p=>{
+        if(p.eventType==="DELETE"){ const id=p.old?.id; setSes(prev=>prev.filter(x=>x.id!==id)); return; }
+        if(p.new) setSes(prev=>[...prev.filter(x=>x.id!==p.new.id),p.new]);
+      }).subscribe();
+    const t=setInterval(recargar,30000);
+    const vis=()=>{ if(document.visibilityState==="visible") recargar(); };
+    document.addEventListener("visibilitychange",vis);
+    return ()=>{ clearInterval(t); document.removeEventListener("visibilitychange",vis); try{ sb.removeChannel(ch); }catch{} };
+  },[recargar]);
+  return [ses,setSes,recargar];
+}
+const segsSesion=x=>x.en_curso?Math.max(0,(Date.now()-new Date(x.inicio).getTime())/1000):(Number(x.segundos)||0);
+// 5025 s → "1h 23m 45s"
+const fmtHMS=seg=>{ const t=Math.max(0,Math.floor(seg||0)); const h=Math.floor(t/3600), m=Math.floor((t%3600)/60), x=t%60; return `${h}h ${String(m).padStart(2,"0")}m ${String(x).padStart(2,"0")}s`; };
 async function tareaGuardar(t){
   const fila={...t,actualizada_en:new Date().toISOString()};
   const {error}=await sb.from("tareas_equipo").upsert(fila,{onConflict:"id"});
@@ -11522,7 +11527,7 @@ const tareaVencida=t=>{ if(!t.fecha_limite||t.estado==="hecho") return false; co
 const fechaCorta=f=>{ if(!f) return ""; const [y,m,d]=f.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("es-ES",{day:"numeric",month:"short"}); };
 const diasHasta=f=>{ if(!f) return null; const [y,m,d]=f.split("-").map(Number); const hoy=new Date(); hoy.setHours(0,0,0,0); return Math.round((new Date(y,m-1,d)-hoy)/864e5); };
 
-function TareaModal({inicial, projects, equipos, onGuardar, onBorrar, onCerrar, puedeBorrar, soloLectura}){
+function TareaModal({inicial, projects, equipos, onGuardar, onBorrar, onCerrar, puedeBorrar, soloLectura, tiempo=[]}){
   const [t,setT]=useState(inicial);
   const [nuevoItem,setNuevoItem]=useState("");
   const upd=(k,v)=>setT(x=>({...x,[k]:v}));
@@ -11596,6 +11601,21 @@ function TareaModal({inicial, projects, equipos, onGuardar, onBorrar, onCerrar, 
           <input value={nuevoItem} onChange={e=>setNuevoItem(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"&&nuevoItem.trim()){ upd("checklist",[...t.checklist,{id:nuevoIdTarea(),texto:nuevoItem.trim(),hecho:false}]); setNuevoItem(""); } }} placeholder="Añadir paso y pulsa Enter" style={{...inp,fontSize:12}}/>
         </div>
         </fieldset>
+        {!inicial._nueva&&tiempo.length>0&&(()=>{
+          const porPersona={}; tiempo.forEach(x=>{ porPersona[x.persona]=(porPersona[x.persona]||0)+segsSesion(x); });
+          const total=Object.values(porPersona).reduce((a,b)=>a+b,0);
+          return(
+            <div style={{background:"#F7F6F4",borderRadius:10,padding:"10px 12px",marginTop:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",fontSize:12,fontWeight:700,color:"#171717",marginBottom:6}}><span>⏱ Tiempo dedicado</span><span style={{fontVariantNumeric:"tabular-nums"}}>{fmtHMS(total)}{t.estimacion?` / ${t.estimacion}h`:""}</span></div>
+              {Object.entries(porPersona).sort((a,b)=>b[1]-a[1]).map(([n,sg])=>(
+                <div key={n} style={{display:"flex",alignItems:"center",gap:8,fontSize:12,color:"#3D3A36",marginTop:4}}>
+                  <Avatar nombre={n} color={NEUTRO} size={18} ampliable={false}/><span style={{flex:1}}>{n}{tiempo.some(x=>x.en_curso&&x.persona===n)?" ⏺":""}</span><span style={{fontVariantNumeric:"tabular-nums"}}>{fmtHMS(sg)}</span>
+                </div>
+              ))}
+              <div style={{fontSize:10,color:"#9A948D",marginTop:6}}>Este tiempo va aparte de ⏱ Horas.</div>
+            </div>
+          );
+        })()}
         {!inicial._nueva&&<div style={{fontSize:10.5,color:"#9A948D",marginTop:8}}>Creada por {t.creada_por||"—"}{t.creada_en?` · ${new Date(t.creada_en).toLocaleDateString("es-ES")}`:""}{t.hecha_en?` · terminada el ${new Date(t.hecha_en).toLocaleDateString("es-ES")}`:""}</div>}
         <div style={{display:"flex",gap:8,marginTop:18,alignItems:"center"}}>
           {puedeBorrar&&!inicial._nueva&&!soloLectura&&<button onClick={()=>{ if(window.confirm(`¿Borrar la tarea "${t.titulo}"?`)) onBorrar(t); }} style={{background:"none",border:"1px solid #E5E2DD",color:"#DC2626",borderRadius:9,padding:"9px 14px",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>Borrar</button>}
@@ -11626,14 +11646,14 @@ function TareaCard({t, segs, enMarcha, onAbrir, onMover, onPlay, onStop, onDragS
       <div style={{display:"flex",gap:6,alignItems:"flex-start"}}>
         <div style={{flex:1,fontSize:12.5,fontWeight:650,color:t.estado==="hecho"?"#7F7973":"#171717",lineHeight:1.3,textDecoration:t.estado==="hecho"?"line-through":"none",fontFamily:FONT_TITULOS}}>{t.titulo}</div>
         {puede&&t.estado!=="hecho"&&(enMarcha
-          ?<button onClick={e=>{ e.stopPropagation(); onStop(); }} title="Parar el contador de horas" style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>■</button>
-          :<button onClick={e=>{ e.stopPropagation(); onPlay(t); }} title="Empezar a contar horas en esta tarea" style={{background:"#171717",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>▶</button>)}
+          ?<button onClick={e=>{ e.stopPropagation(); onStop(); }} title="Parar el contador de esta tarea" style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>■</button>
+          :<button onClick={e=>{ e.stopPropagation(); onPlay(t); }} title="Empezar a contar tiempo en esta tarea" style={{background:"#171717",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>▶</button>)}
       </div>
       {t.proyecto&&<div style={{fontSize:10.5,color:"#6B665F",marginTop:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>📁 {t.proyecto}</div>}
       <div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:7,alignItems:"center"}}>
         {t.fecha_limite&&<span style={{fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:99,background:venc?"#D94A32":dh!=null&&dh<=1&&t.estado!=="hecho"?"#F6E3DC":"#F2F0ED",color:venc?"#FFF":"#3D3A36"}}>{venc?"⚠ ":"📅 "}{dh===0?"Hoy":dh===1?"Mañana":fechaCorta(t.fecha_limite)}</span>}
         {ck>0&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:"#F2F0ED",color:ckH===ck?"#16A34A":"#3D3A36",fontWeight:600}}>☑ {ckH}/{ck}</span>}
-        {(segs>0||t.estimacion)&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:enMarcha?"#171717":"#F2F0ED",color:enMarcha?"#FFF":pasada?"#D94A32":"#3D3A36",fontWeight:600}}>⏱ {fmtHoras(segs)}{t.estimacion?` / ${t.estimacion}h`:""}</span>}
+        {(segs>0||t.estimacion)&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:enMarcha?"#171717":"#F2F0ED",color:enMarcha?"#FFF":pasada?"#D94A32":"#3D3A36",fontWeight:600}}>⏱ {fmtHMS(segs)}{t.estimacion?` / ${t.estimacion}h`:""}</span>}
         <span style={{flex:1}}/>
         <span style={{display:"flex"}}>
           {t.responsables.slice(0,4).map((n,i)=><span key={n} title={n} style={{marginLeft:i?-6:0,border:"2px solid #FFF",borderRadius:99,display:"inline-flex"}}><Avatar nombre={n} color={NEUTRO} size={20} ampliable={false}/></span>)}
@@ -11662,7 +11682,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
   const [modal,setModal]=useState(null);
   const [sobreCol,setSobreCol]=useState(null);
   const [equipos,setEquipos]=useState({});
-  const [entries,setEntries]=useHoras();
+  const [sesiones,setSesiones,recargarSes]=useTiempoTareas();
   const [ocultos]=useProyectosOcultos();
   const proyNames=(projects||[]).map(p=>p.name).filter(n=>n&&!ocultos.includes(n));
 
@@ -11670,10 +11690,11 @@ function TareasTab({projects, tareas, setTareas, recargar}){
 
   const lista=tareas||[];
   const iniSemana=inicioSemanaEmpresa().getTime();
-  const segsPorTarea=useMemo(()=>{ const m={}; (entries||[]).forEach(e=>{ if(e.tarea) m[e.tarea]=(m[e.tarea]||0)+horasSegs(e); }); return m; },[entries,Date.now()/30000|0]);
-  const miEnMarcha=(entries||[]).find(e=>e.enCurso&&e.persona===yo);
   const [,setTick]=useState(0);
-  useEffect(()=>{ if(!miEnMarcha) return; const t=setInterval(()=>setTick(x=>x+1),30000); return ()=>clearInterval(t); },[!!miEnMarcha]);
+  const algunaEnMarcha=sesiones.some(x=>x.en_curso);
+  useEffect(()=>{ if(!algunaEnMarcha) return; const t=setInterval(()=>setTick(x=>x+1),1000); return ()=>clearInterval(t); },[algunaEnMarcha]);
+  const segsPorTarea={}; sesiones.forEach(x=>{ segsPorTarea[x.tarea_id]=(segsPorTarea[x.tarea_id]||0)+segsSesion(x); });
+  const miEnMarcha=sesiones.find(x=>x.en_curso&&x.persona===yo);
 
   const q=buscar.trim().toLowerCase();
   const filtradas=lista.filter(t=>(!fProy||(fProy==="__sin"?!t.proyecto:t.proyecto===fProy))&&(!fPers||t.responsables.includes(fPers))&&(!q||(t.titulo+" "+(t.descripcion||"")).toLowerCase().includes(q)));
@@ -11686,7 +11707,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
   const vencidas=abiertas.filter(tareaVencida);
   const compromiso=lista.filter(t=>["semana","curso"].includes(t.estado)||hechaEstaSemana(t));
   const hechasSemana=lista.filter(hechaEstaSemana);
-  const segsSemanaTareas=(entries||[]).filter(e=>e.tarea&&new Date(e.inicio).getTime()>=iniSemana).reduce((s,e)=>s+horasSegs(e),0);
+  const segsSemanaTareas=sesiones.filter(x=>new Date(x.inicio).getTime()>=iniSemana).reduce((s,x)=>s+segsSesion(x),0);
 
   function guardar(t){
     const ant=lista.find(x=>x.id===t.id);
@@ -11721,28 +11742,27 @@ function TareasTab({projects, tareas, setTareas, recargar}){
   function nueva(estado="backlog"){
     setModal({_nueva:true,id:nuevoIdTarea(),titulo:"",descripcion:"",proyecto:fProy&&fProy!=="__sin"?fProy:"",responsables:yo&&puede?[yo]:[],estado,prioridad:"media",fecha_limite:null,estimacion:null,checklist:[],orden:Date.now(),creada_por:yo,creada_en:new Date().toISOString()});
   }
-  // ▶ Contar horas desde la tarjeta: crea el registro en ⏱ Horas unido a la tarea
-  function empezarHoras(t){
+  // ▶ Contador propio de la tarea (no crea nada en ⏱ Horas). Una tarea a la vez por persona.
+  const cerrarSes=(x,ahora)=>({...x,fin:ahora.toISOString(),segundos:Math.max(0,Math.round((ahora-new Date(x.inicio))/1000)),en_curso:false});
+  function guardarSesiones(filas){
+    const ids=new Set(filas.map(x=>x.id));
+    setSesiones(prev=>[...prev.filter(x=>!ids.has(x.id)),...filas]);
+    sb.from("tareas_tiempo").upsert(filas,{onConflict:"id"}).then(({error})=>{ if(error){ alert("No se ha podido guardar el tiempo de la tarea: "+error.message); recargarSes(); } });
+  }
+  function empezarTiempo(t){
     if(!yo) return;
     const ahora=new Date();
-    const nuevos=[];
-    if(miEnMarcha) nuevos.push({...miEnMarcha,fin:ahora.toISOString(),segundos:Math.max(0,Math.round((ahora-new Date(miEnMarcha.inicio))/1000)),enCurso:false});
-    let fact=true; try{ fact=localStorage.getItem("blesk_horas_fact")!=="0"; }catch{}
-    nuevos.push({id:nuevoIdHoras(),persona:yo,proyecto:t.proyecto||"",descripcion:t.titulo,tarea:t.id,facturable:fact,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true});
-    const ids=new Set(nuevos.map(x=>x.id));
-    setEntries(prev=>[...nuevos,...(prev||[]).filter(x=>!ids.has(x.id))]);
-    horasGuardar(nuevos).catch(err=>alert("No se han podido guardar las horas: "+(err?.message||err)));
+    const filas=sesiones.filter(x=>x.en_curso&&x.persona===yo).map(x=>cerrarSes(x,ahora));
+    filas.push({id:nuevoIdTarea(),tarea_id:t.id,persona:yo,inicio:ahora.toISOString(),fin:null,segundos:0,en_curso:true});
+    guardarSesiones(filas);
     if(["backlog","semana"].includes(t.estado)) mover({...t,responsables:t.responsables.includes(yo)?t.responsables:[...t.responsables,yo]},"curso");
     else if(!t.responsables.includes(yo)) guardar({...t,responsables:[...t.responsables,yo]});
   }
-  function pararHoras(){
-    if(!miEnMarcha) return;
-    const ahora=new Date();
-    const c={...miEnMarcha,fin:ahora.toISOString(),segundos:Math.max(0,Math.round((ahora-new Date(miEnMarcha.inicio))/1000)),enCurso:false};
-    setEntries(prev=>[c,...(prev||[]).filter(x=>x.id!==c.id)]);
-    horasGuardar(c).catch(err=>alert("No se han podido guardar las horas: "+(err?.message||err)));
+  function pararTiempo(){
+    const filas=sesiones.filter(x=>x.en_curso&&x.persona===yo).map(x=>cerrarSes(x,new Date()));
+    if(filas.length) guardarSesiones(filas);
   }
-  const cardProps=t=>({t,segs:segsPorTarea[t.id]||0,enMarcha:!!(miEnMarcha&&miEnMarcha.tarea===t.id),onAbrir:x=>setModal(x),onMover:mover,onPlay:empezarHoras,onStop:pararHoras,puede});
+  const cardProps=t=>({t,segs:segsPorTarea[t.id]||0,enMarcha:!!(miEnMarcha&&miEnMarcha.tarea_id===t.id),onAbrir:x=>setModal(x),onMover:mover,onPlay:empezarTiempo,onStop:pararTiempo,puede});
 
   const sel={border:"1px solid #E5E2DD",borderRadius:8,padding:"7px 10px",fontSize:12,fontFamily:"inherit",background:"#FFFFFF",color:"#171717",outline:"none"};
   const stat=(icono,valor,label,sub,alerta)=>(
@@ -11762,7 +11782,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
         {stat("📌",`${hechasSemana.length}/${compromiso.length}`,"Compromiso de la semana",compromiso.length?`${Math.round(hechasSemana.length/compromiso.length*100)}% terminado`:"Aún no hay nada en Esta semana")}
         {stat("🙋",misAbiertas.length,"Mis tareas abiertas",`${misAbiertas.filter(t=>t.estado==="curso").length} en curso`)}
         {stat("⚠️",vencidas.length,"Fuera de plazo",vencidas.length?"Revisadlas en la próxima TS":"Todo en plazo",vencidas.length>0)}
-        {stat("⏱",fmtHoras(segsSemanaTareas),"Horas en tareas","esta semana de empresa")}
+        {stat("⏱",fmtHMS(segsSemanaTareas),"Tiempo en tareas","esta semana · aparte de ⏱ Horas")}
       </div>
 
       {/* Barra de herramientas */}
@@ -11788,11 +11808,12 @@ function TareasTab({projects, tareas, setTareas, recargar}){
         {puede&&<button onClick={()=>nueva()} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:99,padding:"9px 18px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>+ Nueva tarea</button>}
       </div>
 
-      {miEnMarcha&&miEnMarcha.tarea&&(()=>{ const t=lista.find(x=>x.id===miEnMarcha.tarea); return t?(
+      {miEnMarcha&&(()=>{ const t=lista.find(x=>x.id===miEnMarcha.tarea_id); return t?(
         <div style={{background:"#171717",color:"#FFF",borderRadius:12,padding:"9px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,fontSize:12.5}}>
-          <span>⏺ Contando horas en <b>{t.titulo}</b> desde las {hhmm(miEnMarcha.inicio)}</span>
+          <span>⏺ Contando tiempo en la tarea <b>{t.titulo}</b> desde las {hhmm(miEnMarcha.inicio)}</span>
           <span style={{flex:1}}/>
-          <button onClick={pararHoras} style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:8,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>■ Parar</button>
+          <span style={{fontSize:18,fontWeight:800,fontVariantNumeric:"tabular-nums",fontFamily:FONT_TITULOS}}>{fmtHMS(segsSesion(miEnMarcha))}</span>
+          <button onClick={pararTiempo} style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:8,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>■ Parar</button>
         </div>):null; })()}
 
       {/* ── TABLERO ── */}
@@ -11863,7 +11884,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
             <div key={p||"__sin"} style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:14,padding:"14px 16px",marginBottom:12}}>
               <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:8}}>
                 <div style={{fontWeight:700,fontSize:14,color:"#171717",fontFamily:FONT_TITULOS}}>{p||"Sin proyecto (interno)"}</div>
-                <span style={{fontSize:11,color:"#6B665F"}}>{hechas}/{ts.length} hechas · ⏱ {fmtHoras(segs)}{est?` de ~${est}h previstas`:""}</span>
+                <span style={{fontSize:11,color:"#6B665F"}}>{hechas}/{ts.length} hechas · ⏱ {fmtHMS(segs)}{est?` de ~${est}h previstas`:""}</span>
                 <span style={{flex:1}}/>
                 <div style={{width:160}}><ProgressBar val={hechas} max={ts.length||1} color="#171717"/></div>
               </div>
@@ -11898,7 +11919,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
             {[
               ["🗓","Planificación el viernes","En la Training Session del viernes cada uno pasa a “Esta semana” lo que se compromete a sacar. El % de compromiso de arriba dice cómo vamos."],
               ["✋",`Máx. ${LIMITE_EN_CURSO} en curso por persona`,"Mejor terminar que empezar. Si alguien ya tiene 2, la app avisa antes de meterle otra."],
-              ["▶","Horas desde la tarea","El botón ▶ de la tarjeta pone en marcha el contador de ⏱ Horas con el proyecto y la tarea ya puestos. Cada tarea suma sus horas reales frente a las previstas."],
+              ["▶","Contador propio en cada tarea","El botón ▶ de la tarjeta cuenta las horas, minutos y segundos dedicados a esa tarea, frente a las horas previstas. Va aparte del registro de ⏱ Horas: no suma ni resta en las horas de la semana."],
               ["📁","Unido a los proyectos","Al elegir el proyecto, la app sugiere a su equipo como responsables y el progreso se ve en “Por proyecto”."],
               ["⚠️","Plazos a la vista","Las tarjetas fuera de plazo salen en naranja y se cuentan arriba para revisarlas en la siguiente TS."],
             ].map(([i,t,d])=>(
@@ -11911,7 +11932,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
         </div>
       )}
 
-      {modal&&<TareaModal inicial={modal} projects={proyNames} equipos={equipos} soloLectura={!puede}
+      {modal&&<TareaModal inicial={modal} tiempo={sesiones.filter(x=>x.tarea_id===modal.id)} projects={proyNames} equipos={equipos} soloLectura={!puede}
         puedeBorrar={perfil.rol==="admin"||modal.creada_por===yo}
         onGuardar={t=>{ guardar(t); setModal(null); }} onBorrar={borrar} onCerrar={()=>setModal(null)}/>}
     </div>
@@ -12939,7 +12960,7 @@ export default function Dashboard(){
         {tab==="finanzas"   && <FinanzasTab ing={ing} setIng={setIng} gas={gas} setGas={setGas} hojas={hojas} setHojas={setHojas} projects={projectsV} diamante={diamante} setDiamante={setDiamante} sb={sb}/>}
         {tab==="documentos" && <DocumentosTab/>}
         {tab==="auditoria"  && <AuditoriaTab/>}
-        {tab==="clockify"   && <HorasTab projects={projectsV} tareas={tareasEq}/>}
+        {tab==="clockify"   && <HorasTab projects={projectsV}/>}
         {tab==="mta"        && <MTAModelTab   mta={mta} setMta={setMta}/>}
         {tab==="tareas"     && <TareasTab projects={projectsV} tareas={tareasEq} setTareas={setTareasEq} recargar={recargarTareasEq}/>}
         {tab==="calendario" && <CalendarioTab tareas={tareas} setTareas={setTareas} projects={projectsV}/>}

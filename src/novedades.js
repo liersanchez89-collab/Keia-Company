@@ -12,6 +12,17 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-9",
+    fecha: "10/12/2026",
+    titulo: "⏱ Tareas con su propio contador",
+    cambios: [
+      "Cada tarea tiene ahora su propio contador (botón ▶ de la tarjeta) y muestra horas, minutos y segundos: por ejemplo 1h 23m 45s.",
+      "Ese contador va aparte del registro de ⏱ Horas: no suma ni resta en vuestras horas de la semana ni en el objetivo de 40 h, aunque la tarea se llame igual que un proyecto.",
+      "En ⏱ Horas ya no aparece el desplegable de tareas.",
+      "Al abrir una tarea ves cuánto tiempo le ha dedicado cada persona.",
+    ],
+  },
+  {
     id: "2026-12-10-8",
     fecha: "10/12/2026",
     titulo: "✅ Tareas: sin revisión",
