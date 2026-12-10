@@ -517,6 +517,36 @@ async function guardarHojaEnDrive(id,datos){
   return o;
 }
 
+// Pone al día el Drive solo: cuando la líder financiera o un admin tiene la app abierta, cada hoja
+// aprobada que aún no esté en Drive (o cuyo intento se cortó) se sube sola, sin tocar ningún botón.
+// Se revisa al abrir la app y cada 10 minutos.
+const _driveEnCurso=new Set();
+async function sincronizarHojasDrive(){
+  if(!esFinanzas()) return;
+  const [{data:sol},{data:marcas}]=await Promise.all([
+    sb.from("solicitudes_hoja_gasto").select("id,datos").eq("estado","aprobada"),
+    sb.from("audit_progress").select("key,val").like("key","drive_hoja|%"),
+  ]);
+  const hecho=new Map((marcas||[]).map(m=>[m.key,m.val||{}]));
+  for(const s of (sol||[])){
+    const v=hecho.get(`drive_hoja|${s.id}`);
+    const colgada=v&&v.estado==="en_curso"&&Date.now()-new Date(v.cuando).getTime()>3*60*1000;
+    if((v&&!colgada)||_driveEnCurso.has(s.id)) continue;
+    _driveEnCurso.add(s.id);
+    try{ console.log("📁 hoja a Drive (automático)",s.id,await guardarHojaEnDrive(s.id,datosSolicitud(s))); }
+    catch(e){ console.warn("📁 hoja a Drive (automático) falló",s.id,e); }
+    finally{ _driveEnCurso.delete(s.id); }
+  }
+}
+function AutoDriveHojas(){
+  useEffect(()=>{
+    const correr=()=>sincronizarHojasDrive().catch(e=>console.warn("📁 Drive automático",e));
+    const t=setTimeout(correr,8000), iv=setInterval(correr,10*60*1000);
+    return ()=>{ clearTimeout(t); clearInterval(iv); };
+  },[]);
+  return null;
+}
+
 // ── Descargar en PDF (en vez de HTML) ────────────────────────────────────────────
 // Pinta el HTML en un iframe invisible (para que sus estilos no toquen la app) y lo
 // convierte en PDF con html2pdf.js (se carga del CDN solo la primera vez que hace falta).
@@ -3783,8 +3813,9 @@ ${form.tickets&&form.tickets.length>0?`
       .then(r=>r?.json?.()).then(r=>console.log("📣 aviso hoja aprobada",r)).catch(e=>console.error("❌ aviso hoja",e));
     // Al aprobarla se guarda también en el Drive del equipo (FINANZAS / Hoja de Gastos / año), una sola vez
     if(estado==="aprobada"){ const sh=solicitudes.find(x=>x.id===id);
-      guardarHojaEnDrive(id,sh?datosSolicitud(sh):{}).then(r=>console.log("📁 hoja en Drive",r))
-        .catch(e=>{ console.error("❌ hoja a Drive",e); alert("La hoja está aprobada, pero no se ha podido guardar en Drive ("+e.message+"). Dale a 📁 Guardar en Drive para reintentarlo."); }); }
+      _driveEnCurso.add(id);
+      guardarHojaEnDrive(id,sh?datosSolicitud(sh):{}).finally(()=>_driveEnCurso.delete(id)).then(r=>console.log("📁 hoja en Drive",r))
+        .catch(e=>{ console.error("❌ hoja a Drive",e); alert("La hoja está aprobada, pero no se ha podido guardar en Drive ("+e.message+"). La app lo volverá a intentar sola en unos minutos."); }); }
     if(estado==="aprobada"){ const s=solicitudes.find(x=>x.id===id); if(s&&!datosSolicitud(s).hoja_id){ procesadas.current.add(s.id); const igual=hojaParecida(s); if(igual) guardarEnlace(s,igual.id); else añadirAHojas(s); } }
   }
 
@@ -12419,6 +12450,7 @@ export default function Dashboard(){
 
       {/* Aviso de novedades tras actualizar (15 s, dentro de la app) */}
       <Novedades font={FONT_TEXTO}/>
+      <AutoDriveHojas/>
       <FotoAmpliada font={FONT_TEXTO}/>
 
       {/* ── CONTENT ── */}

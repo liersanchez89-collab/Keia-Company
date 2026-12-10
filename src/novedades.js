@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-3",
+    fecha: "10/12/2026",
+    titulo: "📁 Hojas de gasto a Drive, solas",
+    cambios: [
+      "Las hojas de gasto aprobadas se guardan solas en el Drive del equipo (en PDF), sin tocar ningún botón.",
+      "Si alguna no llegó a subirse (o falló), la app la sube sola la próxima vez que la líder financiera o un admin abra la app, y lo vuelve a revisar cada 10 minutos.",
+    ],
+  },
+  {
     id: "2026-12-10-2",
     fecha: "10/12/2026",
     titulo: "📄 Todo en PDF",
