@@ -466,18 +466,11 @@ function LinkInp({value,onChange,placeholder}){
     </div>
   );
 }
-// ── Hoja de gastos → Drive en UN SOLO PDF (hoja + todos los tickets) ─────────────
-// Las fotos de móvil pesan 2-3 MB cada una y así la copia a Drive fallaba (o se cortaba).
-// Aquí, en el navegador de quien aprueba, cada ticket se convierte en una imagen ligera
-// (los tickets en PDF se pasan a imagen página a página) y el servidor lo junta todo en un PDF.
-let _pdfjs=null;
-async function cargarPdfjs(){
-  if(_pdfjs) return _pdfjs;
-  const base="https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/";
-  const m=await import(/* @vite-ignore */ base+"pdf.min.mjs");
-  m.GlobalWorkerOptions.workerSrc=base+"pdf.worker.min.mjs";
-  return (_pdfjs=m);
-}
+// ── Hoja de gastos → Drive: todo en PDF, cada archivo por separado ─────────────────
+// En Drive queda la hoja en PDF y cada ticket en su propio PDF (Ticket 1, Ticket 2…).
+// Las fotos de móvil pesan 2-3 MB cada una y así la copia a Drive fallaba; por eso aquí,
+// en el navegador de quien aprueba, cada foto se aligera antes de mandarla. Los tickets
+// que ya son PDF van tal cual (el servidor los coge directamente).
 async function blobDeTicket(t){
   if(t.path){ const {data,error}=await sb.storage.from("hoja_gasto").download(t.path); if(!error&&data) return data; }
   const r=await fetch(t.url); if(!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob();
@@ -489,51 +482,71 @@ function aJpeg(fuente,ancho,alto,lado,calidad){
   const ctx=c.getContext("2d"); ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,w,h); ctx.drawImage(fuente,0,0,w,h);
   return {data:c.toDataURL("image/jpeg",calidad).split(",")[1],w,h};
 }
+// → [{nombre, tipo:"img", data, w, h} | {nombre, tipo:"pdf"|"tal_cual", path}] en el orden de los tickets
 async function ticketsParaDrive(tickets,lado,calidad){
-  const paginas=[], sueltos=[];
+  const lista=[];
   for(const t of (tickets||[])){
     if(!t||!(t.path||t.url)) continue;
     const nombre=t.nombre||"justificante";
+    if(/\.pdf$/i.test(t.path||t.nombre||"")&&t.path){ lista.push({nombre,tipo:"pdf",path:t.path}); continue; }
     try{
       const blob=await blobDeTicket(t);
-      const esPdf=/pdf/i.test(blob.type)||/\.pdf$/i.test(t.path||t.nombre||"");
-      if(esPdf){
-        const pdfjs=await cargarPdfjs();
-        const doc=await pdfjs.getDocument({data:new Uint8Array(await blob.arrayBuffer())}).promise;
-        for(let p=1;p<=doc.numPages;p++){
-          const pag=await doc.getPage(p);
-          const vp0=pag.getViewport({scale:1}); const vp=pag.getViewport({scale:Math.min(3,lado/Math.max(vp0.width,vp0.height))});
-          const c=document.createElement("canvas"); c.width=Math.round(vp.width); c.height=Math.round(vp.height);
-          const ctx=c.getContext("2d"); ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,c.width,c.height);
-          await pag.render({canvasContext:ctx,viewport:vp}).promise;
-          paginas.push({nombre:doc.numPages>1?`${nombre} (pág. ${p})`:nombre,...aJpeg(c,c.width,c.height,lado,calidad)});
-        }
-      } else {
-        const bmp=await createImageBitmap(blob);
-        paginas.push({nombre,...aJpeg(bmp,bmp.width,bmp.height,lado,calidad)});
-        bmp.close?.();
-      }
-    }catch(e){ console.warn("ticket → PDF",nombre,e); if(t.path) sueltos.push(t.path); }
+      if(/pdf/i.test(blob.type)&&t.path){ lista.push({nombre,tipo:"pdf",path:t.path}); continue; }
+      const bmp=await createImageBitmap(blob);
+      lista.push({nombre,tipo:"img",...aJpeg(bmp,bmp.width,bmp.height,lado,calidad)});
+      bmp.close?.();
+    }catch(e){ console.warn("ticket → Drive",nombre,e); if(t.path) lista.push({nombre,tipo:"tal_cual",path:t.path}); }
   }
-  return {paginas,sueltos};
+  return lista;
 }
 // Manda la hoja aprobada al Drive del equipo. Devuelve la respuesta del servidor ({ok, motivo?...})
 async function guardarHojaEnDrive(id,datos){
   const tickets=(datos&&datos.tickets)||[];
-  let cuerpo={paginas:[],sueltos:[]};
+  let lista=[];
   // Que todo quepa en una petición (máx. ~4 MB): si pesa demasiado, más pequeño
-  for(const [lado,calidad] of [[1600,0.72],[1200,0.6],[900,0.5]]){
-    cuerpo=await ticketsParaDrive(tickets,lado,calidad);
-    if(JSON.stringify(cuerpo).length<3_300_000) break;
+  for(const [lado,calidad] of [[1600,0.75],[1200,0.62],[900,0.5]]){
+    lista=await ticketsParaDrive(tickets,lado,calidad);
+    if(JSON.stringify(lista).length<3_300_000) break;
   }
   const {data}=await sb.auth.getSession();
   const r=await fetch(`/api/drive-hoja?id=${id}`,{method:"POST",
     headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
-    body:JSON.stringify(cuerpo)});
+    body:JSON.stringify({tickets:lista})});
   const o=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(o.error||`Error ${r.status}`);
   return o;
 }
+
+// ── Descargar en PDF (en vez de HTML) ────────────────────────────────────────────
+// Pinta el HTML en un iframe invisible (para que sus estilos no toquen la app) y lo
+// convierte en PDF con html2pdf.js (se carga del CDN solo la primera vez que hace falta).
+async function descargarHtmlComoPdf(html,nombre,{horizontal=false,ancho=800}={}){
+  const ifr=document.createElement("iframe");
+  ifr.setAttribute("aria-hidden","true");
+  ifr.style.cssText=`position:fixed;left:-20000px;top:0;width:${ancho}px;height:1200px;border:0;visibility:hidden`;
+  document.body.appendChild(ifr);
+  try{
+    const doc=ifr.contentDocument;
+    doc.open(); doc.write(html); doc.close();
+    await new Promise((ok,ko)=>{
+      const sc=doc.createElement("script");
+      sc.src="https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js";
+      sc.onload=ok; sc.onerror=()=>ko(new Error("No se ha podido cargar el generador de PDF (¿sin conexión?)"));
+      doc.head.appendChild(sc);
+    });
+    // Esperar a que carguen las imágenes (logo, etc.)
+    await Promise.all(Array.from(doc.images).map(im=>im.complete?null:new Promise(r=>{ im.onload=im.onerror=r; setTimeout(r,4000); })));
+    const archivo=String(nombre||"documento").replace(/\.(html?|xlsx|pdf)$/i,"")+".pdf";
+    await ifr.contentWindow.html2pdf().set({
+      margin:[6,6,6,6], filename:archivo,
+      image:{type:"jpeg",quality:0.95},
+      html2canvas:{scale:2,useCORS:true,backgroundColor:"#FFFFFF",windowWidth:ancho},
+      jsPDF:{unit:"mm",format:"a4",orientation:horizontal?"landscape":"portrait"},
+      pagebreak:{mode:["css","legacy"]},
+    }).from(doc.body).save();
+  } finally { setTimeout(()=>ifr.remove(),1500); }
+}
+
 async function uploadFacturaPdf(file,tipo){
   const safe=(file.name||"factura.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w.\-]+/g,"_");
   const path=`facturas/${Date.now()}_${safe}`;
@@ -3329,18 +3342,14 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
                   html = await res.text();
                 }
                 if(html){
-                  const blob = new Blob([html],{type:"text/html;charset=utf-8"});
-                  const a = document.createElement("a");
-                  a.href = URL.createObjectURL(blob);
-                  a.download = (s.nombre_archivo||"hoja_gasto").replace(/\.html$/,"").replace(/\.xlsx$/,"")+".html";
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+                  // Sin el bloque de miniaturas de tickets (son enlaces temporales que ya no se ven)
+                  const iT=html.indexOf('<div class="tickets">'), iFin=html.lastIndexOf("</div></body>");
+                  if(iT>=0&&iFin>iT) html=html.slice(0,iT)+html.slice(iFin);
+                  await descargarHtmlComoPdf(html,s.nombre_archivo||`Hoja de gastos - ${datos.nombre||""}`,{horizontal:true,ancho:1040});
                 }
               }catch(e){ alert("Error descargando: "+e.message); }
             }} style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
-              ⬇ Descargar
+              ⬇ Descargar PDF
             </button>
             {unlocked&&s.estado==="pendiente"&&(
               <>
@@ -3358,7 +3367,7 @@ function TarjetaSolicitudCard({s, unlocked, cambiarEstado, eliminar, renderEstad
               <button onClick={async()=>{
                 try{
                   const o=await guardarHojaEnDrive(s.id,datosSolicitud(s));
-                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en un solo PDF (FINANZAS › Hoja de Gastos › año › mes).");
+                  alert(o.motivo?`📁 ${o.motivo}`:"📁 Hoja guardada en el Drive del equipo en PDF, con cada ticket en su propio PDF (FINANZAS › Hoja de Gastos › año › mes).");
                 }catch(e){ alert("No se ha podido guardar en Drive: "+e.message); }
               }} title="Guarda esta hoja en el Drive del equipo (si ya está, no la repite)"
                 style={{background:"#F2F0ED",border:"1px solid #E5E2DD",borderRadius:7,padding:"5px 10px",fontSize:11,cursor:"pointer",color:"#3D3A36",fontFamily:"inherit"}}>
@@ -4123,11 +4132,8 @@ function descargarInformeHTML(title, body){
 <div class="meta">Generado el ${new Date().toLocaleDateString('es-ES',{day:'2-digit',month:'long',year:'numeric'})} · ${EMPRESA} · ${EMPRESA_SUB}</div>
 ${body}
 </body></html>`;
-  const blob = new Blob([html],{type:'text/html'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `${EMPRESA.replace(/\s+/g,'_')}_${title.replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}.html`;
-  a.click();
+  descargarHtmlComoPdf(html,`${EMPRESA.replace(/\s+/g,'_')}_${title.replace(/\s+/g,'_')}_${new Date().toISOString().slice(0,10)}`,{ancho:900})
+    .catch(e=>alert("Error descargando el PDF: "+e.message));
 }
 const _f2=n=>(parseFloat(n)||0).toLocaleString('es-ES',{minimumFractionDigits:2,maximumFractionDigits:2});
 const _esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
