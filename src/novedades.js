@@ -12,6 +12,18 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-10-7",
+    fecha: "10/12/2026",
+    titulo: "✅ Nueva pestaña: Tareas",
+    cambios: [
+      "Nuevo tablero de tareas del equipo: Por hacer → Esta semana → En curso → Revisión → Hecho. Arrastra las tarjetas (o usa las flechas ← → en el móvil).",
+      "La semana va de viernes a viernes, como las horas: el viernes, en la Training Session, cada uno pasa a «Esta semana» lo que se compromete a sacar.",
+      "Máximo 2 tareas en curso por persona, y antes de «Hecho» otra persona la revisa.",
+      "Con el botón ▶ de una tarjeta empiezas a contar horas en esa tarea. En ⏱ Horas también puedes elegir la tarea a la que van tus horas.",
+      "Vistas: Tablero, Mis tareas, Por proyecto y Cómo funciona.",
+    ],
+  },
+  {
     id: "2026-12-10-6",
     fecha: "10/12/2026",
     titulo: "📁 Carpetas de hojas de gasto: Persona_Mes",

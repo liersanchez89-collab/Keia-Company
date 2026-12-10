@@ -1714,6 +1714,8 @@ function ProyectosTab({projects,setProjects,setProjectsDirectly,crm,setCRM,custo
       if(nd[oldName]){ nd[newN]=nd[oldName]; delete nd[oldName]; }
       return nd;
     });
+    // Las tareas del tablero pasan al nombre nuevo
+    try{ await sb.from("tareas_equipo").update({proyecto:newN}).eq("proyecto",oldName); }catch(e){ console.warn("Tareas rename failed",e); }
     // Las horas registradas en ⏱ Horas pasan al nombre nuevo
     try{
       const hs=(await horasLoad()).filter(e=>e.proyecto===oldName).map(e=>({...e,proyecto:newN}));
@@ -4638,7 +4640,7 @@ function HorasEnDirecto({lista,cargando,projColorMap,getMemberColor,soyAdmin,onP
   );
 }
 
-function HorasTab({projects}){
+function HorasTab({projects, tareas}){
   const [entries,setEntries,recargar]=useHoras();
   // Cada uno registra sus horas con su propio perfil; solo los admin pueden cambiar de persona.
   const [persona,setPersonaRaw]=useState(()=>{
@@ -4648,6 +4650,7 @@ function HorasTab({projects}){
   const setPersona=p=>{ if(perfil.rol!=="admin"&&p!==perfil.nombre) return; setPersonaRaw(p); if(p!==TODOS){ try{ localStorage.setItem("blesk_horas_persona",p); }catch{} } };
   const [proyecto,setProyecto]=useState("");
   const [desc,setDesc]=useState("");
+  const [tareaSel,setTareaSel]=useState("");   // tarea del tablero ✅ Tareas a la que van estas horas
   const [facturable,setFacturableRaw]=useState(()=>{ try{ return localStorage.getItem("blesk_horas_fact")!=="0"; }catch{ return true; } });
   const setFacturable=v=>{ setFacturableRaw(v); try{ localStorage.setItem("blesk_horas_fact",v?"1":"0"); }catch{} };
   const [modo,setModo]=useState("timer");
@@ -4706,7 +4709,7 @@ function HorasTab({projects}){
     horasGuardar(nuevos).catch(errorGuardar);
   }
   const cerrar=(e,cuando)=>({...e,fin:cuando.toISOString(),segundos:Math.max(0,Math.round((cuando.getTime()-new Date(e.inicio).getTime())/1000)),enCurso:false});
-  function empezar(pr=proyecto,de=desc,fa=facturable){
+  function empezar(pr=proyecto,de=desc,fa=facturable,ta=tareaSel){
     const ahora=new Date();
     if(esTodos){
       // Un temporizador para cada miembro; si alguien ya tenía uno en marcha, se cierra
@@ -4718,8 +4721,8 @@ function HorasTab({projects}){
       return;
     }
     if(enMarcha) parar(enMarcha,ahora);
-    guardar({id:nuevoIdHoras(),persona,proyecto:pr,descripcion:de.trim(),facturable:!!fa,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true});
-    setProyecto(pr); setDesc(de); setFacturable(!!fa);
+    guardar({id:nuevoIdHoras(),persona,proyecto:pr,descripcion:de.trim(),facturable:!!fa,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true,...(ta?{tarea:ta}:{})});
+    setProyecto(pr); setDesc(de); setFacturable(!!fa); setTareaSel("");
   }
   function parar(e,cuando=new Date()){
     if(e.grupo&&esTodos){
@@ -4742,10 +4745,10 @@ function HorasTab({projects}){
     if(b){ let fin=new Date(y,mo-1,d,b[0],b[1]); if(fin<=ini) fin=new Date(fin.getTime()+864e5); segs=(fin-ini)/1000; }
     else segs=parseDuracion(mDur);
     if(!(segs>0)){ alert("Pon la hora de fin o la duración (por ejemplo 1:30 o 1,5)"); return; }
-    const base={proyecto,descripcion:desc.trim(),facturable,inicio:ini.toISOString(),fin:new Date(ini.getTime()+segs*1000).toISOString(),segundos:Math.round(segs),enCurso:false};
+    const base={proyecto,descripcion:desc.trim(),facturable,inicio:ini.toISOString(),fin:new Date(ini.getTime()+segs*1000).toISOString(),segundos:Math.round(segs),enCurso:false,...(tareaSel&&!esTodos?{tarea:tareaSel}:{})};
     if(esTodos){ const grupo=nuevoIdHoras(); guardarVarios(nombresEquipo.map(n=>({...base,id:nuevoIdHoras(),persona:n,grupo}))); }
     else guardar({id:nuevoIdHoras(),persona,...base});
-    setDesc(""); setMFin(""); setMDur(""); setMIni(b?mFin:"");
+    setDesc(""); setMFin(""); setMDur(""); setMIni(b?mFin:""); setTareaSel("");
   }
   function borrar(e){
     if(!esTodos&&e.persona!==persona){ alert(`Solo ${e.persona} puede borrar sus horas. Elige su perfil arriba para hacerlo.`); return; }
@@ -4894,6 +4897,7 @@ function HorasTab({projects}){
             <div style={{flex:1,minWidth:200}}>
               <div style={{fontSize:13,fontWeight:700,color:"#171717",fontFamily:FONT_TITULOS}}>{enMarcha.descripcion||"(sin descripción)"}</div>
               <div style={{fontSize:11,color:projColorMap[enMarcha.proyecto]||"#6B665F",fontWeight:600}}>{enMarcha.proyecto||"Sin proyecto"} · desde las {hhmm(enMarcha.inicio)}</div>
+              {enMarcha.tarea&&(tareas||[]).some(t=>t.id===enMarcha.tarea)&&<div style={{fontSize:11,color:"#3D3A36",marginTop:2}}>✅ Tarea: {(tareas||[]).find(t=>t.id===enMarcha.tarea).titulo}</div>}
               <div style={{marginTop:8}}>
                 <FactSwitch value={!!enMarcha.facturable} onChange={v=>{
                   if(esTodos&&enMarcha.grupo) guardarVarios(lista.filter(x=>x.enCurso&&x.grupo===enMarcha.grupo).map(x=>({...x,facturable:v})));
@@ -4907,6 +4911,20 @@ function HorasTab({projects}){
           </div>
         ):(
           <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"flex-end"}}>
+            {!esTodos&&(tareas||[]).some(t=>t.estado!=="hecho")&&(()=>{
+              const abiertas=(tareas||[]).filter(t=>t.estado!=="hecho");
+              const mias=abiertas.filter(t=>t.responsables.includes(persona)), otras=abiertas.filter(t=>!t.responsables.includes(persona));
+              return(
+                <div style={{flex:"1 1 180px"}}>
+                  <div style={lbl}>✅ Tarea (opcional)</div>
+                  <select value={tareaSel} onChange={e=>{ const id=e.target.value; setTareaSel(id); const t=abiertas.find(x=>x.id===id); if(t){ setDesc(t.titulo); setProyecto(t.proyecto||""); } }} style={{...inp,width:"100%"}}>
+                    <option value="">Sin tarea</option>
+                    {mias.length>0&&<optgroup label={`Tareas de ${persona}`}>{mias.map(t=><option key={t.id} value={t.id}>{t.titulo}</option>)}</optgroup>}
+                    {otras.length>0&&<optgroup label="Otras del equipo">{otras.map(t=><option key={t.id} value={t.id}>{t.titulo}</option>)}</optgroup>}
+                  </select>
+                </div>
+              );
+            })()}
             <div style={{flex:"2 1 220px"}}>
               <div style={lbl}>¿En qué estás trabajando?</div>
               <input value={desc} onChange={e=>setDesc(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter") modo==="timer"?empezar():añadirManual(); }} placeholder="Descripción (opcional)" style={{...inp,width:"100%"}}/>
@@ -4985,7 +5003,7 @@ function HorasTab({projects}){
                 <span onClick={()=>cambiarHoras(e)} title="Cambiar horas" style={{fontSize:11,color:"#6B665F",cursor:"pointer",whiteSpace:"nowrap"}}>{hhmm(e.inicio)} – {e.enCurso?"ahora":hhmm(e.fin||e.inicio)}</span>
                 <span onClick={()=>cambiarHoras(e)} style={{fontSize:12.5,fontWeight:800,color:e.enCurso?"#059669":"#171717",minWidth:62,textAlign:"right",fontVariantNumeric:"tabular-nums",cursor:"pointer"}}>{e.enCurso?fmtReloj(horasSegs(e)):fmtHoras(horasSegs(e))}</span>
                 {e.origen==="clockify"&&<span title="Traído de Clockify" style={{fontSize:9,color:"#7F7973"}}>CK</span>}
-                {!e.enCurso&&e.persona===persona&&<button onClick={()=>empezar(e.proyecto||"",e.descripcion||"",!!e.facturable)} title="Seguir con esto" style={{background:"none",border:"none",color:"#059669",cursor:"pointer",fontSize:13}}>▶</button>}
+                {!e.enCurso&&e.persona===persona&&<button onClick={()=>empezar(e.proyecto||"",e.descripcion||"",!!e.facturable,e.tarea||"")} title="Seguir con esto" style={{background:"none",border:"none",color:"#059669",cursor:"pointer",fontSize:13}}>▶</button>}
                 {(esTodos||e.persona===persona)
                   ?<button onClick={()=>borrar(e)} title="Borrar" style={{background:"none",border:"none",color:"#A19B93",cursor:"pointer",fontSize:13}}>✕</button>
                   :<span title={`Solo se puede borrar desde el perfil de ${e.persona}`} style={{width:22,textAlign:"center",fontSize:10,color:"#A19B93"}}>🔒</span>}
@@ -11456,10 +11474,474 @@ function EvaluacionesTab() {
   );
 }
 
+// ── TAREAS: tablero del equipo (Kanban + semana de la empresa + horas) ─────────
+// Tabla tareas_equipo (supabase/tareas.sql). Cualquier miembro crea, edita y mueve;
+// borrar es de quien la creó o de un admin; los visitantes solo miran.
+// Método: el viernes (Training Session) se pasa de "Por hacer" a "Esta semana" lo que nos
+// comprometemos a sacar esa semana de empresa (viernes 9:00 → viernes 8:59). Máx. 2 tareas
+// "En curso" por persona. Antes de "Hecho" otra persona la revisa. Las horas se cuentan
+// desde la propia tarjeta (▶) y quedan unidas a la tarea en ⏱ Horas.
+const TAREA_COLS=[
+  {id:"backlog", label:"Por hacer",   icono:"📥", ayuda:"Todo lo pendiente. Aún no tiene semana."},
+  {id:"semana",  label:"Esta semana", icono:"📌", ayuda:"Lo que nos comprometemos a sacar esta semana (se decide el viernes)."},
+  {id:"curso",   label:"En curso",    icono:"⚙️", ayuda:"Se está haciendo ahora. Máx. 2 por persona."},
+  {id:"revision",label:"Revisión",    icono:"👀", ayuda:"Hecha, falta que otra persona la revise."},
+  {id:"hecho",   label:"Hecho",       icono:"✅", ayuda:"Terminadas esta semana de empresa."},
+];
+const TAREA_PRIO={alta:{label:"Alta",color:"#D94A32"},media:{label:"Media",color:"#3D3A36"},baja:{label:"Baja",color:"#B5AFA8"}};
+const LIMITE_EN_CURSO=2;
+const nuevoIdTarea=()=>`t${Date.now().toString(36)}${Math.random().toString(36).slice(2,6)}`;
+const filaATarea=r=>({...r,responsables:Array.isArray(r.responsables)?r.responsables:[],checklist:Array.isArray(r.checklist)?r.checklist:[]});
+
+function useTareasEquipo(){
+  const [tareas,setTareas]=useState(null);
+  const recargar=useCallback(()=>sb.from("tareas_equipo").select("*").order("orden").then(({data,error})=>{
+    if(error){ console.warn("tareas_equipo",error); setTareas(x=>x||[]); return; }
+    setTareas((data||[]).map(filaATarea));
+  }),[]);
+  useEffect(()=>{
+    recargar();
+    const ch=sb.channel("rt:tareas_"+Math.random().toString(36).slice(2,7))
+      .on("postgres_changes",{event:"*",schema:"public",table:"tareas_equipo"},p=>{
+        if(p.eventType==="DELETE"){ const id=p.old?.id; setTareas(prev=>prev&&prev.filter(t=>t.id!==id)); return; }
+        if(p.new) setTareas(prev=>[...(prev||[]).filter(t=>t.id!==p.new.id),filaATarea(p.new)]);
+      }).subscribe();
+    const t=setInterval(recargar,30000);
+    const vis=()=>{ if(document.visibilityState==="visible") recargar(); };
+    document.addEventListener("visibilitychange",vis);
+    return ()=>{ clearInterval(t); document.removeEventListener("visibilitychange",vis); try{ sb.removeChannel(ch); }catch{} };
+  },[recargar]);
+  return [tareas,setTareas,recargar];
+}
+async function tareaGuardar(t){
+  const fila={...t,actualizada_en:new Date().toISOString()};
+  const {error}=await sb.from("tareas_equipo").upsert(fila,{onConflict:"id"});
+  if(error) throw error;
+}
+// ¿La fecha límite ya ha pasado? (fecha "YYYY-MM-DD")
+const tareaVencida=t=>{ if(!t.fecha_limite||t.estado==="hecho") return false; const [y,m,d]=t.fecha_limite.split("-").map(Number); return new Date(y,m-1,d,23,59,59)<new Date(); };
+const fechaCorta=f=>{ if(!f) return ""; const [y,m,d]=f.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("es-ES",{day:"numeric",month:"short"}); };
+const diasHasta=f=>{ if(!f) return null; const [y,m,d]=f.split("-").map(Number); const hoy=new Date(); hoy.setHours(0,0,0,0); return Math.round((new Date(y,m-1,d)-hoy)/864e5); };
+
+function TareaModal({inicial, projects, equipos, onGuardar, onBorrar, onCerrar, puedeBorrar, soloLectura}){
+  const [t,setT]=useState(inicial);
+  const [nuevoItem,setNuevoItem]=useState("");
+  const upd=(k,v)=>setT(x=>({...x,[k]:v}));
+  const inp={width:"100%",border:"1.5px solid #E5E2DD",borderRadius:8,padding:"9px 11px",fontSize:13,fontFamily:"inherit",outline:"none",boxSizing:"border-box",color:"#171717",background:"#FFFFFF"};
+  const lbl={fontSize:11,fontWeight:600,color:"#6B665F",marginBottom:5};
+  const toggleResp=n=>upd("responsables",t.responsables.includes(n)?t.responsables.filter(x=>x!==n):[...t.responsables,n]);
+  const delProyecto=equipos[t.proyecto]||[];
+  function guardar(){
+    if(!t.titulo.trim()){ alert("Ponle un título a la tarea"); return; }
+    onGuardar({...t,titulo:t.titulo.trim(),estimacion:t.estimacion===""||t.estimacion==null?null:Number(String(t.estimacion).replace(",","."))||null});
+  }
+  return(
+    <div onClick={onCerrar} style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"#FFFFFF",borderRadius:16,padding:"24px 26px",maxWidth:560,width:"94%",maxHeight:"92vh",overflowY:"auto",boxShadow:"0 24px 64px rgba(0,0,0,0.5)"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16}}>
+          <div style={{fontWeight:700,fontSize:15,color:"#171717",fontFamily:FONT_TITULOS}}>{inicial._nueva?"Nueva tarea":"Tarea"}</div>
+          <button onClick={onCerrar} style={{background:"none",border:"none",fontSize:18,cursor:"pointer",color:"#7F7973"}}>✕</button>
+        </div>
+        <fieldset disabled={soloLectura} style={{border:"none",padding:0,margin:0}}>
+        <div style={lbl}>Título</div>
+        <input autoFocus value={t.titulo} onChange={e=>upd("titulo",e.target.value)} onKeyDown={e=>e.key==="Enter"&&guardar()} placeholder="Ej.: Preparar propuesta para BomBom" style={{...inp,marginBottom:14,fontWeight:600}}/>
+        <div style={lbl}>Descripción</div>
+        <textarea value={t.descripcion||""} onChange={e=>upd("descripcion",e.target.value)} rows={3} placeholder="Qué hay que hacer y cuándo está terminada" style={{...inp,resize:"vertical",marginBottom:14}}/>
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14}}>
+          <div>
+            <div style={lbl}>Proyecto</div>
+            <select value={t.proyecto||""} onChange={e=>upd("proyecto",e.target.value)} style={inp}>
+              <option value="">Sin proyecto (interno)</option>
+              {projects.map(p=><option key={p} value={p}>{p}</option>)}
+            </select>
+          </div>
+          <div>
+            <div style={lbl}>Columna</div>
+            <select value={t.estado} onChange={e=>upd("estado",e.target.value)} style={inp}>
+              {TAREA_COLS.map(c=><option key={c.id} value={c.id}>{c.icono} {c.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <div style={lbl}>Fecha límite</div>
+            <input type="date" value={t.fecha_limite||""} onChange={e=>upd("fecha_limite",e.target.value||null)} style={inp}/>
+          </div>
+          <div>
+            <div style={lbl}>Horas previstas</div>
+            <input value={t.estimacion??""} onChange={e=>upd("estimacion",e.target.value)} placeholder="Ej.: 3" inputMode="decimal" style={inp}/>
+          </div>
+        </div>
+        <div style={lbl}>Prioridad</div>
+        <div style={{display:"flex",gap:6,marginBottom:14}}>
+          {Object.entries(TAREA_PRIO).map(([k,p])=>(
+            <button key={k} type="button" onClick={()=>upd("prioridad",k)} style={{flex:1,background:t.prioridad===k?"#171717":"#FFFFFF",color:t.prioridad===k?"#FFF":"#3D3A36",border:"1.5px solid "+(t.prioridad===k?"#171717":"#E5E2DD"),borderRadius:8,padding:"7px 0",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
+              <span style={{display:"inline-block",width:7,height:7,borderRadius:9,background:p.color,marginRight:6}}/>{p.label}
+            </button>
+          ))}
+        </div>
+        <div style={{...lbl,display:"flex",justifyContent:"space-between"}}><span>Responsables</span>{delProyecto.length>0&&<span onClick={()=>upd("responsables",[...new Set([...t.responsables,...delProyecto])])} style={{cursor:"pointer",color:"#D94A32"}}>+ todo el equipo del proyecto</span>}</div>
+        <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:14}}>
+          {MIEMBROS_VISIBLES.map(m=>{ const on=t.responsables.includes(m.name); const sug=delProyecto.includes(m.name);
+            return <button key={m.name} type="button" onClick={()=>toggleResp(m.name)} style={{display:"inline-flex",alignItems:"center",gap:6,background:on?"#171717":"#FFFFFF",color:on?"#FFF":"#3D3A36",border:"1px solid "+(on?"#171717":sug?"#D94A32":"#E5E2DD"),borderRadius:99,padding:"3px 10px 3px 3px",fontSize:11.5,cursor:"pointer",fontFamily:"inherit"}}>
+              <Avatar nombre={m.name} color={NEUTRO} size={20} ampliable={false}/>{m.name}
+            </button>; })}
+        </div>
+        <div style={lbl}>Revisa (otra persona da el visto bueno antes de "Hecho")</div>
+        <select value={t.revisor||""} onChange={e=>upd("revisor",e.target.value)} style={{...inp,marginBottom:14}}>
+          <option value="">Sin revisor</option>
+          {MIEMBROS_VISIBLES.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}
+        </select>
+        <div style={lbl}>Checklist</div>
+        {t.checklist.map(it=>(
+          <div key={it.id} style={{display:"flex",alignItems:"center",gap:8,marginBottom:5}}>
+            <input type="checkbox" checked={!!it.hecho} onChange={()=>upd("checklist",t.checklist.map(x=>x.id===it.id?{...x,hecho:!x.hecho}:x))}/>
+            <span style={{flex:1,fontSize:12.5,color:it.hecho?"#9A948D":"#171717",textDecoration:it.hecho?"line-through":"none"}}>{it.texto}</span>
+            <button type="button" onClick={()=>upd("checklist",t.checklist.filter(x=>x.id!==it.id))} style={{background:"none",border:"none",color:"#9A948D",cursor:"pointer"}}>✕</button>
+          </div>
+        ))}
+        <div style={{display:"flex",gap:6,marginBottom:6}}>
+          <input value={nuevoItem} onChange={e=>setNuevoItem(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"&&nuevoItem.trim()){ upd("checklist",[...t.checklist,{id:nuevoIdTarea(),texto:nuevoItem.trim(),hecho:false}]); setNuevoItem(""); } }} placeholder="Añadir paso y pulsa Enter" style={{...inp,fontSize:12}}/>
+        </div>
+        </fieldset>
+        {!inicial._nueva&&<div style={{fontSize:10.5,color:"#9A948D",marginTop:8}}>Creada por {t.creada_por||"—"}{t.creada_en?` · ${new Date(t.creada_en).toLocaleDateString("es-ES")}`:""}{t.hecha_en?` · terminada el ${new Date(t.hecha_en).toLocaleDateString("es-ES")}`:""}</div>}
+        <div style={{display:"flex",gap:8,marginTop:18,alignItems:"center"}}>
+          {puedeBorrar&&!inicial._nueva&&!soloLectura&&<button onClick={()=>{ if(window.confirm(`¿Borrar la tarea "${t.titulo}"?`)) onBorrar(t); }} style={{background:"none",border:"1px solid #E5E2DD",color:"#DC2626",borderRadius:9,padding:"9px 14px",fontSize:12,cursor:"pointer",fontFamily:"inherit"}}>Borrar</button>}
+          <div style={{flex:1}}/>
+          <button onClick={onCerrar} style={{background:"#F2F0ED",color:"#3D3A36",border:"none",borderRadius:9,padding:"9px 16px",fontSize:12.5,cursor:"pointer",fontFamily:"inherit"}}>{soloLectura?"Cerrar":"Cancelar"}</button>
+          {!soloLectura&&<button onClick={guardar} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:9,padding:"9px 20px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>Guardar</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TareaCard({t, segs, enMarcha, onAbrir, onMover, onPlay, onStop, onDragStart, onDropAntes, puede, compacto}){
+  const prio=TAREA_PRIO[t.prioridad]||TAREA_PRIO.media;
+  const venc=tareaVencida(t); const dh=diasHasta(t.fecha_limite);
+  const ck=t.checklist.length, ckH=t.checklist.filter(x=>x.hecho).length;
+  const idx=TAREA_COLS.findIndex(c=>c.id===t.estado);
+  const h=segs/3600;
+  const pasada=t.estimacion&&h>t.estimacion;
+  const mini={background:"none",border:"1px solid #E5E2DD",borderRadius:6,width:24,height:22,fontSize:11,cursor:"pointer",color:"#6B665F",padding:0,fontFamily:"inherit"};
+  return(
+    <div draggable={puede} onDragStart={e=>{ e.dataTransfer.setData("text/plain",t.id); e.dataTransfer.effectAllowed="move"; onDragStart&&onDragStart(t.id); }}
+      onDragOver={e=>{ if(onDropAntes){ e.preventDefault(); e.stopPropagation(); } }}
+      onDrop={e=>{ if(!onDropAntes) return; e.preventDefault(); e.stopPropagation(); onDropAntes(e.dataTransfer.getData("text/plain"),t); }}
+      onClick={()=>onAbrir(t)}
+      style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:12,padding:"10px 12px 10px 14px",marginBottom:8,cursor:puede?"grab":"pointer",position:"relative",overflow:"hidden"}}>
+      <span style={{position:"absolute",left:0,top:0,bottom:0,width:4,background:prio.color}}/>
+      <div style={{display:"flex",gap:6,alignItems:"flex-start"}}>
+        <div style={{flex:1,fontSize:12.5,fontWeight:650,color:t.estado==="hecho"?"#7F7973":"#171717",lineHeight:1.3,textDecoration:t.estado==="hecho"?"line-through":"none",fontFamily:FONT_TITULOS}}>{t.titulo}</div>
+        {puede&&t.estado!=="hecho"&&(enMarcha
+          ?<button onClick={e=>{ e.stopPropagation(); onStop(); }} title="Parar el contador de horas" style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>■</button>
+          :<button onClick={e=>{ e.stopPropagation(); onPlay(t); }} title="Empezar a contar horas en esta tarea" style={{background:"#171717",color:"#FFF",border:"none",borderRadius:99,width:24,height:24,fontSize:10,cursor:"pointer",flexShrink:0}}>▶</button>)}
+      </div>
+      {t.proyecto&&<div style={{fontSize:10.5,color:"#6B665F",marginTop:4,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>📁 {t.proyecto}</div>}
+      <div style={{display:"flex",flexWrap:"wrap",gap:5,marginTop:7,alignItems:"center"}}>
+        {t.fecha_limite&&<span style={{fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:99,background:venc?"#D94A32":dh!=null&&dh<=1&&t.estado!=="hecho"?"#F6E3DC":"#F2F0ED",color:venc?"#FFF":"#3D3A36"}}>{venc?"⚠ ":"📅 "}{dh===0?"Hoy":dh===1?"Mañana":fechaCorta(t.fecha_limite)}</span>}
+        {ck>0&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:"#F2F0ED",color:ckH===ck?"#16A34A":"#3D3A36",fontWeight:600}}>☑ {ckH}/{ck}</span>}
+        {(segs>0||t.estimacion)&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:enMarcha?"#171717":"#F2F0ED",color:enMarcha?"#FFF":pasada?"#D94A32":"#3D3A36",fontWeight:600}}>⏱ {fmtHoras(segs)}{t.estimacion?` / ${t.estimacion}h`:""}</span>}
+        {t.estado==="revision"&&t.revisor&&<span style={{fontSize:10,padding:"2px 7px",borderRadius:99,background:"#F2F0ED",color:"#3D3A36"}}>👀 {t.revisor}</span>}
+        <span style={{flex:1}}/>
+        <span style={{display:"flex"}}>
+          {t.responsables.slice(0,4).map((n,i)=><span key={n} title={n} style={{marginLeft:i?-6:0,border:"2px solid #FFF",borderRadius:99,display:"inline-flex"}}><Avatar nombre={n} color={NEUTRO} size={20} ampliable={false}/></span>)}
+          {t.responsables.length>4&&<span style={{fontSize:10,color:"#6B665F",marginLeft:3,alignSelf:"center"}}>+{t.responsables.length-4}</span>}
+        </span>
+      </div>
+      {puede&&!compacto&&(
+        <div onClick={e=>e.stopPropagation()} style={{display:"flex",gap:4,marginTop:8,justifyContent:"flex-end"}}>
+          {idx>0&&<button onClick={()=>onMover(t,TAREA_COLS[idx-1].id)} title={"Mover a "+TAREA_COLS[idx-1].label} style={mini}>←</button>}
+          {idx<TAREA_COLS.length-1&&<button onClick={()=>onMover(t,TAREA_COLS[idx+1].id)} title={"Mover a "+TAREA_COLS[idx+1].label} style={{...mini,color:"#171717",fontWeight:700}}>→</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TareasTab({projects, tareas, setTareas, recargar}){
+  const movil=useEsMovil();
+  const puede=puedoGestionar();
+  const yo=perfil.nombre||"";
+  const [vista,setVista]=useState("tablero");
+  const [fProy,setFProy]=useState("");
+  const [fPers,setFPers]=useState("");
+  const [buscar,setBuscar]=useState("");
+  const [verHechoAntiguo,setVerHechoAntiguo]=useState(false);
+  const [modal,setModal]=useState(null);
+  const [sobreCol,setSobreCol]=useState(null);
+  const [equipos,setEquipos]=useState({});
+  const [entries,setEntries]=useHoras();
+  const [ocultos]=useProyectosOcultos();
+  const proyNames=(projects||[]).map(p=>p.name).filter(n=>n&&!ocultos.includes(n));
+
+  useEffect(()=>{ sb.from("proyecto_roles").select("proyecto,miembro").then(({data})=>{ const e={}; (data||[]).forEach(r=>{ (e[r.proyecto]=e[r.proyecto]||[]).push(r.miembro); }); setEquipos(e); }); },[]);
+
+  const lista=tareas||[];
+  const iniSemana=inicioSemanaEmpresa().getTime();
+  const segsPorTarea=useMemo(()=>{ const m={}; (entries||[]).forEach(e=>{ if(e.tarea) m[e.tarea]=(m[e.tarea]||0)+horasSegs(e); }); return m; },[entries,Date.now()/30000|0]);
+  const miEnMarcha=(entries||[]).find(e=>e.enCurso&&e.persona===yo);
+  const [,setTick]=useState(0);
+  useEffect(()=>{ if(!miEnMarcha) return; const t=setInterval(()=>setTick(x=>x+1),30000); return ()=>clearInterval(t); },[!!miEnMarcha]);
+
+  const q=buscar.trim().toLowerCase();
+  const filtradas=lista.filter(t=>(!fProy||(fProy==="__sin"?!t.proyecto:t.proyecto===fProy))&&(!fPers||t.responsables.includes(fPers))&&(!q||(t.titulo+" "+(t.descripcion||"")).toLowerCase().includes(q)));
+  const hechaEstaSemana=t=>t.estado==="hecho"&&t.hecha_en&&new Date(t.hecha_en).getTime()>=iniSemana;
+  const ordenar=arr=>[...arr].sort((a,b)=>(a.orden||0)-(b.orden||0)||String(a.creada_en).localeCompare(String(b.creada_en)));
+
+  // ── Números de arriba ──
+  const abiertas=lista.filter(t=>t.estado!=="hecho");
+  const misAbiertas=abiertas.filter(t=>t.responsables.includes(yo));
+  const vencidas=abiertas.filter(tareaVencida);
+  const compromiso=lista.filter(t=>["semana","curso","revision"].includes(t.estado)||hechaEstaSemana(t));
+  const hechasSemana=lista.filter(hechaEstaSemana);
+  const segsSemanaTareas=(entries||[]).filter(e=>e.tarea&&new Date(e.inicio).getTime()>=iniSemana).reduce((s,e)=>s+horasSegs(e),0);
+
+  function guardar(t){
+    const ant=lista.find(x=>x.id===t.id);
+    let n={...t}; delete n._nueva;
+    if(n.estado==="hecho"&&!n.hecha_en) n.hecha_en=new Date().toISOString();
+    if(n.estado!=="hecho") n.hecha_en=null;
+    if(!ant&&!n.orden) n.orden=Date.now();
+    setTareas(prev=>[...(prev||[]).filter(x=>x.id!==n.id),n]);
+    tareaGuardar(n).catch(err=>{ alert("No se ha podido guardar la tarea: "+(err?.message||err)); recargar(); });
+  }
+  function mover(t,estado,orden){
+    if(!puede||(t.estado===estado&&orden==null)) return;
+    if(estado==="curso"&&t.estado!=="curso"){
+      const sobre=t.responsables.filter(n=>lista.filter(x=>x.estado==="curso"&&x.id!==t.id&&x.responsables.includes(n)).length>=LIMITE_EN_CURSO);
+      if(sobre.length&&!window.confirm(`${sobre.join(", ")} ya ${sobre.length>1?"tienen":"tiene"} ${LIMITE_EN_CURSO} tareas en curso. Mejor terminar algo antes de empezar otra. ¿Moverla igualmente?`)) return;
+    }
+    if(estado==="hecho"&&t.revisor&&t.estado!=="revision"&&t.revisor!==yo){
+      if(!window.confirm(`Esta tarea la tiene que revisar ${t.revisor}. ¿Pasarla a Hecho sin revisión?`)) return;
+    }
+    let extra={};
+    if(estado==="revision"&&!t.revisor){
+      const r=(window.prompt("¿Quién la revisa? (escribe el nombre, o déjalo vacío)",MIEMBROS_VISIBLES.find(m=>m.name!==yo&&!t.responsables.includes(m.name))?.name||"")||"").trim();
+      const m=MIEMBROS_VISIBLES.find(x=>x.name.toLowerCase()===r.toLowerCase());
+      if(m) extra.revisor=m.name;
+    }
+    guardar({...t,...extra,estado,orden:orden??Date.now()});
+  }
+  function soltarEnColumna(id,estado){ const t=lista.find(x=>x.id===id); if(t) mover(t,estado); }
+  function soltarAntes(id,destino){
+    const t=lista.find(x=>x.id===id); if(!t||t.id===destino.id) return;
+    const col=ordenar(lista.filter(x=>x.estado===destino.estado&&x.id!==t.id));
+    const i=col.findIndex(x=>x.id===destino.id);
+    const ant=i>0?(col[i-1].orden||0):(destino.orden||0)-1000;
+    mover(t,destino.estado,(ant+(destino.orden||0))/2);
+  }
+  function borrar(t){
+    setTareas(prev=>(prev||[]).filter(x=>x.id!==t.id));
+    sb.from("tareas_equipo").delete().eq("id",t.id).then(({error})=>{ if(error){ alert("No se ha podido borrar: "+error.message); recargar(); } });
+    setModal(null);
+  }
+  function nueva(estado="backlog"){
+    setModal({_nueva:true,id:nuevoIdTarea(),titulo:"",descripcion:"",proyecto:fProy&&fProy!=="__sin"?fProy:"",responsables:yo&&puede?[yo]:[],estado,prioridad:"media",fecha_limite:null,estimacion:null,checklist:[],orden:Date.now(),creada_por:yo,revisor:"",creada_en:new Date().toISOString()});
+  }
+  // ▶ Contar horas desde la tarjeta: crea el registro en ⏱ Horas unido a la tarea
+  function empezarHoras(t){
+    if(!yo) return;
+    const ahora=new Date();
+    const nuevos=[];
+    if(miEnMarcha) nuevos.push({...miEnMarcha,fin:ahora.toISOString(),segundos:Math.max(0,Math.round((ahora-new Date(miEnMarcha.inicio))/1000)),enCurso:false});
+    let fact=true; try{ fact=localStorage.getItem("blesk_horas_fact")!=="0"; }catch{}
+    nuevos.push({id:nuevoIdHoras(),persona:yo,proyecto:t.proyecto||"",descripcion:t.titulo,tarea:t.id,facturable:fact,inicio:ahora.toISOString(),fin:null,segundos:0,enCurso:true});
+    const ids=new Set(nuevos.map(x=>x.id));
+    setEntries(prev=>[...nuevos,...(prev||[]).filter(x=>!ids.has(x.id))]);
+    horasGuardar(nuevos).catch(err=>alert("No se han podido guardar las horas: "+(err?.message||err)));
+    if(["backlog","semana"].includes(t.estado)) mover({...t,responsables:t.responsables.includes(yo)?t.responsables:[...t.responsables,yo]},"curso");
+    else if(!t.responsables.includes(yo)) guardar({...t,responsables:[...t.responsables,yo]});
+  }
+  function pararHoras(){
+    if(!miEnMarcha) return;
+    const ahora=new Date();
+    const c={...miEnMarcha,fin:ahora.toISOString(),segundos:Math.max(0,Math.round((ahora-new Date(miEnMarcha.inicio))/1000)),enCurso:false};
+    setEntries(prev=>[c,...(prev||[]).filter(x=>x.id!==c.id)]);
+    horasGuardar(c).catch(err=>alert("No se han podido guardar las horas: "+(err?.message||err)));
+  }
+  const cardProps=t=>({t,segs:segsPorTarea[t.id]||0,enMarcha:!!(miEnMarcha&&miEnMarcha.tarea===t.id),onAbrir:x=>setModal(x),onMover:mover,onPlay:empezarHoras,onStop:pararHoras,puede});
+
+  const sel={border:"1px solid #E5E2DD",borderRadius:8,padding:"7px 10px",fontSize:12,fontFamily:"inherit",background:"#FFFFFF",color:"#171717",outline:"none"};
+  const stat=(icono,valor,label,sub,alerta)=>(
+    <div style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:14,padding:movil?"10px 12px":"12px 16px",minWidth:0}}>
+      <div style={{fontSize:11,color:"#6B665F",marginBottom:4}}>{icono} {label}</div>
+      <div style={{fontSize:movil?20:24,fontWeight:800,color:alerta?"#D94A32":"#171717",fontFamily:FONT_TITULOS,letterSpacing:"-0.5px"}}>{valor}</div>
+      {sub&&<div style={{fontSize:10.5,color:"#9A948D",marginTop:2}}>{sub}</div>}
+    </div>
+  );
+
+  if(tareas===null) return <div style={{padding:40,textAlign:"center",color:"#6B665F",fontSize:13}}>Cargando tareas…</div>;
+
+  return(
+    <div>
+      {/* Números */}
+      <div style={{display:"grid",gridTemplateColumns:movil?"1fr 1fr":"repeat(4,1fr)",gap:10,marginBottom:16}}>
+        {stat("📌",`${hechasSemana.length}/${compromiso.length}`,"Compromiso de la semana",compromiso.length?`${Math.round(hechasSemana.length/compromiso.length*100)}% terminado`:"Aún no hay nada en Esta semana")}
+        {stat("🙋",misAbiertas.length,"Mis tareas abiertas",`${misAbiertas.filter(t=>t.estado==="curso").length} en curso`)}
+        {stat("⚠️",vencidas.length,"Fuera de plazo",vencidas.length?"Revisadlas en la próxima TS":"Todo en plazo",vencidas.length>0)}
+        {stat("⏱",fmtHoras(segsSemanaTareas),"Horas en tareas","esta semana de empresa")}
+      </div>
+
+      {/* Barra de herramientas */}
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",marginBottom:14}}>
+        <div style={{display:"flex",border:"1px solid #E5E2DD",borderRadius:99,overflowX:"auto",background:"#FFFFFF",maxWidth:"100%",scrollbarWidth:"none"}}>
+          {[["tablero","🗂 Tablero"],["mias","🙋 Mis tareas"],["proyectos","📁 Por proyecto"],["metodo","📖 Cómo funciona"]].map(([k,l])=>(
+            <button key={k} onClick={()=>setVista(k)} style={{background:vista===k?"#171717":"transparent",color:vista===k?"#FFF":"#3D3A36",border:"none",padding:"7px 13px",fontSize:12,fontWeight:vista===k?700:500,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>{l}</button>
+          ))}
+        </div>
+        {vista!=="metodo"&&<>
+          <select value={fProy} onChange={e=>setFProy(e.target.value)} style={sel}>
+            <option value="">Todos los proyectos</option>
+            <option value="__sin">Sin proyecto</option>
+            {proyNames.map(p=><option key={p} value={p}>{p}</option>)}
+          </select>
+          {vista!=="mias"&&<select value={fPers} onChange={e=>setFPers(e.target.value)} style={sel}>
+            <option value="">Todo el equipo</option>
+            {MIEMBROS_VISIBLES.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}
+          </select>}
+          <input value={buscar} onChange={e=>setBuscar(e.target.value)} placeholder="🔍 Buscar" style={{...sel,width:130}}/>
+        </>}
+        <div style={{flex:1}}/>
+        {puede&&<button onClick={()=>nueva()} style={{background:"#171717",color:"#FFF",border:"none",borderRadius:99,padding:"9px 18px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>+ Nueva tarea</button>}
+      </div>
+
+      {miEnMarcha&&miEnMarcha.tarea&&(()=>{ const t=lista.find(x=>x.id===miEnMarcha.tarea); return t?(
+        <div style={{background:"#171717",color:"#FFF",borderRadius:12,padding:"9px 14px",marginBottom:14,display:"flex",alignItems:"center",gap:10,fontSize:12.5}}>
+          <span>⏺ Contando horas en <b>{t.titulo}</b> desde las {hhmm(miEnMarcha.inicio)}</span>
+          <span style={{flex:1}}/>
+          <button onClick={pararHoras} style={{background:"#DC2626",color:"#FFF",border:"none",borderRadius:8,padding:"6px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>■ Parar</button>
+        </div>):null; })()}
+
+      {/* ── TABLERO ── */}
+      {vista==="tablero"&&(
+        <div style={{display:"flex",gap:12,overflowX:"auto",paddingBottom:8,alignItems:"flex-start",scrollSnapType:movil?"x mandatory":"none"}}>
+          {TAREA_COLS.map(c=>{
+            let col=ordenar(filtradas.filter(t=>t.estado===c.id));
+            const antiguas=c.id==="hecho"?col.filter(t=>!hechaEstaSemana(t)):[];
+            if(c.id==="hecho"&&!verHechoAntiguo) col=col.filter(hechaEstaSemana);
+            if(c.id==="hecho") col=[...col].sort((a,b)=>String(b.hecha_en).localeCompare(String(a.hecha_en)));
+            const horasCol=col.reduce((s,t)=>s+(Number(t.estimacion)||0),0);
+            return(
+              <div key={c.id}
+                onDragOver={e=>{ if(!puede) return; e.preventDefault(); setSobreCol(c.id); }}
+                onDragLeave={()=>setSobreCol(s=>s===c.id?null:s)}
+                onDrop={e=>{ e.preventDefault(); setSobreCol(null); soltarEnColumna(e.dataTransfer.getData("text/plain"),c.id); }}
+                style={{flex:movil?"0 0 82%":"1 0 220px",minWidth:movil?0:220,maxWidth:movil?"none":340,scrollSnapAlign:"start",background:sobreCol===c.id?"rgba(217,74,50,.08)":"rgba(242,240,237,.55)",border:"1px dashed "+(sobreCol===c.id?"#D94A32":"transparent"),borderRadius:16,padding:"10px 10px 4px",transition:"background .15s"}}>
+                <div style={{display:"flex",alignItems:"center",gap:6,marginBottom:4,padding:"0 2px"}}>
+                  <span style={{fontSize:13}}>{c.icono}</span>
+                  <span style={{fontSize:12.5,fontWeight:700,color:"#171717",fontFamily:FONT_TITULOS}}>{c.label}</span>
+                  <span style={{fontSize:11,color:"#6B665F",background:"#FFFFFF",borderRadius:99,padding:"0 7px",border:"1px solid #E5E2DD"}}>{col.length}</span>
+                  <span style={{flex:1}}/>
+                  {horasCol>0&&c.id!=="hecho"&&<span title="Horas previstas" style={{fontSize:10.5,color:"#9A948D"}}>~{horasCol}h</span>}
+                </div>
+                <div style={{fontSize:10.5,color:"#9A948D",margin:"0 2px 8px",lineHeight:1.35}}>{c.ayuda}</div>
+                {col.map(t=><TareaCard key={t.id} {...cardProps(t)} onDropAntes={puede?soltarAntes:null}/>)}
+                {c.id==="hecho"&&antiguas.length>0&&<button onClick={()=>setVerHechoAntiguo(v=>!v)} style={{width:"100%",background:"none",border:"none",color:"#6B665F",fontSize:11,cursor:"pointer",padding:"4px 0 8px",fontFamily:"inherit"}}>{verHechoAntiguo?"Ocultar semanas anteriores":`Ver ${antiguas.length} de semanas anteriores`}</button>}
+                {puede&&c.id!=="hecho"&&<button onClick={()=>nueva(c.id)} style={{width:"100%",background:"none",border:"1px dashed #CFCAC3",borderRadius:10,color:"#6B665F",fontSize:11.5,cursor:"pointer",padding:"7px 0",marginBottom:8,fontFamily:"inherit"}}>+ Añadir aquí</button>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── MIS TAREAS ── */}
+      {vista==="mias"&&(()=>{
+        const mias=filtradas.filter(t=>t.estado!=="hecho"&&t.responsables.includes(yo));
+        const revisar=filtradas.filter(t=>t.estado==="revision"&&t.revisor===yo);
+        const grupos=[
+          ["⚠️ Fuera de plazo",mias.filter(tareaVencida)],
+          ["🔥 Esta semana",mias.filter(t=>!tareaVencida(t)&&(["semana","curso","revision"].includes(t.estado)||(diasHasta(t.fecha_limite)!=null&&diasHasta(t.fecha_limite)<=7)))],
+          ["🗓 Más adelante",mias.filter(t=>!tareaVencida(t)&&t.estado==="backlog"&&!(diasHasta(t.fecha_limite)!=null&&diasHasta(t.fecha_limite)<=7))],
+          ["👀 Me toca revisar",revisar],
+          ["✅ Terminadas esta semana",filtradas.filter(t=>hechaEstaSemana(t)&&t.responsables.includes(yo))],
+        ];
+        if(!yo) return <div style={{fontSize:13,color:"#6B665F"}}>Inicia sesión con tu cuenta para ver tus tareas.</div>;
+        return(
+          <div style={{display:"grid",gridTemplateColumns:movil?"1fr":"repeat(auto-fill,minmax(280px,1fr))",gap:14}}>
+            {grupos.map(([titulo,arr])=>(
+              <div key={titulo} style={{background:"rgba(242,240,237,.55)",borderRadius:16,padding:"10px 10px 4px"}}>
+                <div style={{fontSize:12.5,fontWeight:700,color:"#171717",marginBottom:8,fontFamily:FONT_TITULOS}}>{titulo} <span style={{color:"#9A948D",fontWeight:500}}>· {arr.length}</span></div>
+                {arr.length===0&&<div style={{fontSize:11,color:"#9A948D",padding:"4px 2px 12px"}}>Nada por aquí.</div>}
+                {ordenar(arr).map(t=><div key={t.id}><div style={{fontSize:10,color:"#9A948D",margin:"0 2px 2px"}}>{(TAREA_COLS.find(c=>c.id===t.estado)||{}).icono} {(TAREA_COLS.find(c=>c.id===t.estado)||{}).label}</div><TareaCard {...cardProps(t)}/></div>)}
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
+      {/* ── POR PROYECTO ── */}
+      {vista==="proyectos"&&(()=>{
+        const nombres=[...new Set([...proyNames,...filtradas.map(t=>t.proyecto||"")])].filter(p=>filtradas.some(t=>(t.proyecto||"")===p));
+        if(!nombres.length) return <div style={{fontSize:13,color:"#6B665F",padding:20}}>Aún no hay tareas. Crea la primera con “+ Nueva tarea”.</div>;
+        return nombres.map(p=>{
+          const ts=filtradas.filter(t=>(t.proyecto||"")===p);
+          const hechas=ts.filter(t=>t.estado==="hecho").length;
+          const segs=ts.reduce((s,t)=>s+(segsPorTarea[t.id]||0),0);
+          const est=ts.reduce((s,t)=>s+(Number(t.estimacion)||0),0);
+          return(
+            <div key={p||"__sin"} style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:14,padding:"14px 16px",marginBottom:12}}>
+              <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:8}}>
+                <div style={{fontWeight:700,fontSize:14,color:"#171717",fontFamily:FONT_TITULOS}}>{p||"Sin proyecto (interno)"}</div>
+                <span style={{fontSize:11,color:"#6B665F"}}>{hechas}/{ts.length} hechas · ⏱ {fmtHoras(segs)}{est?` de ~${est}h previstas`:""}</span>
+                <span style={{flex:1}}/>
+                <div style={{width:160}}><ProgressBar val={hechas} max={ts.length||1} color="#171717"/></div>
+              </div>
+              <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+                {TAREA_COLS.map(c=>{ const n=ts.filter(t=>t.estado===c.id).length; return <span key={c.id} style={{fontSize:11,padding:"3px 9px",borderRadius:99,background:"#F2F0ED",color:n?"#171717":"#9A948D"}}>{c.icono} {c.label}: <b>{n}</b></span>; })}
+              </div>
+              <div style={{marginTop:10,display:"grid",gridTemplateColumns:movil?"1fr":"repeat(auto-fill,minmax(250px,1fr))",gap:"0 10px"}}>
+                {ordenar(ts.filter(t=>t.estado!=="hecho")).map(t=><TareaCard key={t.id} {...cardProps(t)} compacto/>)}
+              </div>
+            </div>
+          );
+        });
+      })()}
+
+      {/* ── CÓMO FUNCIONA ── */}
+      {vista==="metodo"&&(
+        <div style={{display:"grid",gridTemplateColumns:movil?"1fr":"1fr 1fr",gap:14}}>
+          <div style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:14,padding:"16px 18px"}}>
+            <div style={{fontWeight:700,fontSize:15,color:"#171717",fontFamily:FONT_TITULOS,marginBottom:8}}>Nuestro sistema: Kanban por semanas de empresa</div>
+            <div style={{fontSize:12.5,color:"#3D3A36",lineHeight:1.6}}>
+              Cada tarea es una tarjeta que avanza de izquierda a derecha. La semana va de <b>viernes 9:00 a viernes 8:59</b>, igual que el registro de horas, así que tareas y horas se miden en el mismo periodo.
+            </div>
+            {TAREA_COLS.map(c=>(
+              <div key={c.id} style={{display:"flex",gap:10,marginTop:10,alignItems:"flex-start"}}>
+                <span style={{fontSize:16}}>{c.icono}</span>
+                <div><div style={{fontSize:12.5,fontWeight:700,color:"#171717"}}>{c.label}</div><div style={{fontSize:12,color:"#6B665F"}}>{c.ayuda}</div></div>
+              </div>
+            ))}
+          </div>
+          <div style={{background:"#FFFFFF",border:"1px solid #E5E2DD",borderRadius:14,padding:"16px 18px"}}>
+            <div style={{fontWeight:700,fontSize:15,color:"#171717",fontFamily:FONT_TITULOS,marginBottom:8}}>Reglas del equipo</div>
+            {[
+              ["🗓","Planificación el viernes","En la Training Session del viernes cada uno pasa a “Esta semana” lo que se compromete a sacar. El % de compromiso de arriba dice cómo vamos."],
+              ["✋",`Máx. ${LIMITE_EN_CURSO} en curso por persona`,"Mejor terminar que empezar. Si alguien ya tiene 2, la app avisa antes de meterle otra."],
+              ["👀","Revisión entre compañeros","Antes de “Hecho” otra persona la revisa. Así nada sale sin un segundo par de ojos."],
+              ["▶","Horas desde la tarea","El botón ▶ de la tarjeta pone en marcha el contador de ⏱ Horas con el proyecto y la tarea ya puestos. Cada tarea suma sus horas reales frente a las previstas."],
+              ["📁","Unido a los proyectos","Al elegir el proyecto, la app sugiere a su equipo como responsables y el progreso se ve en “Por proyecto”."],
+              ["⚠️","Plazos a la vista","Las tarjetas fuera de plazo salen en naranja y se cuentan arriba para revisarlas en la siguiente TS."],
+            ].map(([i,t,d])=>(
+              <div key={t} style={{display:"flex",gap:10,marginTop:10}}>
+                <span style={{fontSize:16}}>{i}</span>
+                <div><div style={{fontSize:12.5,fontWeight:700,color:"#171717"}}>{t}</div><div style={{fontSize:12,color:"#6B665F",lineHeight:1.45}}>{d}</div></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {modal&&<TareaModal inicial={modal} projects={proyNames} equipos={equipos} soloLectura={!puede}
+        puedeBorrar={perfil.rol==="admin"||modal.creada_por===yo}
+        onGuardar={t=>{ guardar(t); setModal(null); }} onBorrar={borrar} onCerrar={()=>setModal(null)}/>}
+    </div>
+  );
+}
+
 const TABS=[
   {id:"inicio",      label:"Inicio"},
   {id:"equipo",      label:"Equipo"},
   {id:"proyectos",   label:"Proyectos"},
+  {id:"tareas",      label:"Tareas"},
   {id:"checkpoints", label:"Checkpoints"},
   {id:"clockify",    label:"Horas"},
   {id:"finanzas",    label:"Finanzas"},
@@ -11773,6 +12255,7 @@ export default function Dashboard(){
   const [actas,setActasRaw] = useState([]);
   const [mta,setMtaRaw] = useState({});
   const [tareas,setTareasRaw] = useState([]);
+  const [tareasEq,setTareasEq,recargarTareasEq] = useTareasEquipo();
   const [diamante,setDiamanteRaw] = useState({});
   const [horasProyecto,setHorasProyectoRaw] = useState([]);
 
@@ -12337,6 +12820,10 @@ export default function Dashboard(){
     {icono:"🏆",label:"Ventas CRM",valor:totVent},
     {icono:"📁",label:"Proyectos",valor:projects.length},
   ];
+  const iniSemEq=inicioSemanaEmpresa().getTime();
+  const tareasEqHechas=(tareasEq||[]).filter(t=>t.estado==="hecho"&&t.hecha_en&&new Date(t.hecha_en).getTime()>=iniSemEq).length;
+  const tareasEqSemana=tareasEqHechas+(tareasEq||[]).filter(t=>["semana","curso","revision"].includes(t.estado)).length;
+  const tareasEqAbiertas=(tareasEq||[]).filter(t=>t.estado!=="hecho").length;
   const HERO={
     inicio:{antetitulo:`${hoyTxt} · Esto es lo que pasa hoy en ${EMPRESA}`,titulo:perfil.nombre?`¡Hola de nuevo, ${perfil.nombre.split(" ")[0]}!`:`¡Hola de nuevo!`,
       acciones:[{icono:"⏱",label:"Registrar horas",onClick:()=>setTab("clockify")},{icono:"💰",label:"Ir a finanzas",onClick:()=>setTab("finanzas")}],chips:chipsBase,destacada:netoCard},
@@ -12350,6 +12837,9 @@ export default function Dashboard(){
       destacada:{etiqueta:"Objetivo semanal",marca:"Horas",valor:40,sufijo:" h",detalle:"por persona",color:"#6FD3A0"}},
     finanzas:{antetitulo:"Ingresos, gastos, facturas y hojas de gasto",titulo:"Finanzas",
       destacada:netoCard},
+    tareas:{antetitulo:"Kanban por semanas de empresa · de viernes a viernes",titulo:"Tareas",
+      acciones:[{icono:"⏱",label:"Ir a horas",onClick:()=>setTab("clockify")}],
+      destacada:{etiqueta:"Compromiso de la semana",marca:"Tareas",valor:tareasEqHechas,sufijo:` / ${tareasEqSemana}`,detalle:`${tareasEqAbiertas} abiertas en todo el equipo`,color:"#6FD3A0"}},
     calendario:{antetitulo:"Tareas y fechas importantes del equipo",titulo:"Calendario",
       destacada:{etiqueta:"Por hacer",marca:"Tareas",valor:tareasPend,detalle:`${(tareas||[]).length} tareas en total`}},
   };
@@ -12468,8 +12958,9 @@ export default function Dashboard(){
         {tab==="finanzas"   && <FinanzasTab ing={ing} setIng={setIng} gas={gas} setGas={setGas} hojas={hojas} setHojas={setHojas} projects={projectsV} diamante={diamante} setDiamante={setDiamante} sb={sb}/>}
         {tab==="documentos" && <DocumentosTab/>}
         {tab==="auditoria"  && <AuditoriaTab/>}
-        {tab==="clockify"   && <HorasTab projects={projectsV}/>}
+        {tab==="clockify"   && <HorasTab projects={projectsV} tareas={tareasEq}/>}
         {tab==="mta"        && <MTAModelTab   mta={mta} setMta={setMta}/>}
+        {tab==="tareas"     && <TareasTab projects={projectsV} tareas={tareasEq} setTareas={setTareasEq} recargar={recargarTareasEq}/>}
         {tab==="calendario" && <CalendarioTab tareas={tareas} setTareas={setTareas} projects={projectsV}/>}
         {tab==="evaluaciones" && <EvaluacionesTab/>}
       </div>
