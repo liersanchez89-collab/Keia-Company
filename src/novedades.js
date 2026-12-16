@@ -12,6 +12,18 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-16-1",
+    fecha: "16/12/2026",
+    titulo: "🧾 Facturas completas y al Excel del Drive",
+    cambios: [
+      "Al escanear una factura, Claude lee más datos: nº de factura, fecha, cliente o proveedor, concepto, base, IVA y total (y calcula lo que falte).",
+      "«Aprobar» ahora es «Revisar y aprobar»: sale un formulario con todos los campos ya rellenados (también proyecto) para revisarlos antes de añadirla.",
+      "En las emitidas se respeta el nº de factura que trae el PDF; el correlativo FC… sigue a un clic.",
+      "Cada factura emitida o recibida que se aprueba, se cambia o se borra se apunta sola en el Excel de facturas del Drive, en su fila y sin duplicar.",
+      "Botón «📊 Pasar todas al Excel» para meter de golpe las facturas que ya había.",
+    ],
+  },
+  {
     id: "2026-12-10-9",
     fecha: "10/12/2026",
     titulo: "⏱ Tareas con su propio contador",
