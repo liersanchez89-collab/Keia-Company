@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-18-1",
+    fecha: "18/12/2026",
+    titulo: "👥 Equipo ahora se llama Iquipo",
+    cambios: [
+      "El apartado «Equipo» de la barra de arriba pasa a llamarse «Iquipo». Dentro todo sigue igual.",
+    ],
+  },
+  {
     id: "2026-12-16-1",
     fecha: "16/12/2026",
     titulo: "🧾 Facturas completas y al Excel del Drive",

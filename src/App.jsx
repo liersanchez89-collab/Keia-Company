@@ -12018,7 +12018,7 @@ function TareasTab({projects, tareas, setTareas, recargar}){
 
 const TABS=[
   {id:"inicio",      label:"Inicio"},
-  {id:"equipo",      label:"Equipo"},
+  {id:"equipo",      label:"Iquipo"},
   {id:"proyectos",   label:"Proyectos"},
   {id:"tareas",      label:"Tareas"},
   {id:"checkpoints", label:"Checkpoints"},
@@ -12908,7 +12908,7 @@ export default function Dashboard(){
   const HERO={
     inicio:{antetitulo:`${hoyTxt} · Esto es lo que pasa hoy en ${EMPRESA}`,titulo:perfil.nombre?`¡Hola de nuevo, ${perfil.nombre.split(" ")[0]}!`:`¡Hola de nuevo!`,
       acciones:[{icono:"⏱",label:"Registrar horas",onClick:()=>setTab("clockify")},{icono:"💰",label:"Ir a finanzas",onClick:()=>setTab("finanzas")}],chips:chipsBase,destacada:netoCard},
-    equipo:{antetitulo:"Rankings y estadísticas de todo el equipo",titulo:"Equipo",chips:chipsBase.slice(0,3),
+    equipo:{antetitulo:"Rankings y estadísticas de todo el equipo",titulo:"Iquipo",chips:chipsBase.slice(0,3),
       destacada:{etiqueta:"Todo el equipo",marca:"Bookpoints",valor:totPts,detalle:`${totCV} customer visits · ${totVent} ventas`,pie:`${MIEMBROS_VISIBLES.length} miembros`}},
     proyectos:{antetitulo:"Arrastra, organiza y sigue cada proyecto",titulo:"Proyectos",
       destacada:{etiqueta:"En marcha",marca:"Proyectos",valor:projects.length,detalle:`${totVent} ventas cerradas en el CRM`,color:"#6FD3A0"}},
