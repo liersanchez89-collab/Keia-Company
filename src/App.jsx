@@ -2407,7 +2407,7 @@ function CustomersTab({data,setData,projects,groups,setGroups}){
 
 // ── MODAL APROBACIÓN FACTURA ─────────────────────────────────────────────────
 const TIPOS_FAC = [
-  {id:"FC",  label:"FC — Factura completa"},
+  {id:"FC",  label:"FACE — Factura completa"},
   {id:"FS",  label:"FS — Simplificada"},
   {id:"FRC", label:"FRC — Rectificativa"},
   {id:"FRP", label:"FRP — Recapitulativa"},
@@ -2416,6 +2416,11 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   const year = new Date().getFullYear();
   const emit = tipo==="ingresos";
   function siguienteRef(t){
+    // Factura completa: FACE_001, FACE_002… (como FACR_ en recibidas). Simplificadas, rectificativas y recapitulativas siguen con su prefijo.
+    if(t==="FC"){
+      const nums=(facturas||[]).map(f=>{ const m=String(f.ref||"").match(/^FACE[_\s/-]*(\d+)$/i); return m?parseInt(m[1],10):0; });
+      return "FACE_"+String((nums.length?Math.max(...nums):0)+1).padStart(3,"0");
+    }
     const ex=(facturas||[]).filter(f=>(f.ref||"").startsWith(t+year+"/"));
     const nums=ex.map(f=>{const m=(f.ref||"").match(/(\d+)$/);return m?parseInt(m[1]):0;});
     return `${t}${year}/${(nums.length>0?Math.max(...nums):0)+1}`;
@@ -2469,7 +2474,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 10px"}}>
           {campo(emit?"Nº de factura *":"Concepto *",
             <div>
-              <input value={refEdit} onChange={e=>setRefEdit(e.target.value)} placeholder={emit?"FC2026/1":"Ej: material sello"} style={{...inp,fontWeight:700}}/>
+              <input value={refEdit} onChange={e=>setRefEdit(e.target.value)} placeholder={emit?"FACE_001":"Ej: material sello"} style={{...inp,fontWeight:700}}/>
               {emit&&<div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente {tipoSel}: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setRefEdit(siguienteRef(tipoSel))}>{siguienteRef(tipoSel)}</b></div>}
             </div>)}
           {campo("Fecha *",<input value={fecha} onChange={e=>setFecha(e.target.value)} placeholder="DD/MM/AAAA" style={{...inp,borderColor:fecha&&!fechaOk?"#F5C2C2":"#E5E2DD"}}/>)}
@@ -2845,7 +2850,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
   // Group by year, then by type (FC/FS), sorted by ref number
   const getYear = f => { if(!f) return "Sin fecha"; const p=f.split('/'); return p.length===3?p[2]:(f.length>=4?f.slice(-4):"Sin fecha"); };
   const getRefNum = ref => { if(!ref) return 9999; const m=ref.match(/(\d+)$/); return m?parseInt(m[1]):9999; };
-  const getRefType = ref => { if(!ref) return "Otro"; if(ref.startsWith("FRC")) return "FRC"; if(ref.startsWith("FC")) return "FC"; if(ref.startsWith("FS")) return "FS"; if(ref.startsWith("FRP")) return "FRP"; if(ref.startsWith("OI")) return "OI"; return "Otro"; };
+  const getRefType = ref => { if(!ref) return "Otro"; if(ref.startsWith("FRC")) return "FRC"; if(ref.startsWith("FC")||ref.startsWith("FACE")) return "FC"; if(ref.startsWith("FS")) return "FS"; if(ref.startsWith("FRP")) return "FRP"; if(ref.startsWith("OI")) return "OI"; return "Otro"; };
   const sortByRef = arr => [...arr].sort((a,b)=>getRefNum(a.ref)-getRefNum(b.ref));
   const years = [...new Set(rows.map(r=>getYear(r.fecha)))].sort((a,b)=>b-a);
 

@@ -17,6 +17,7 @@ export const NOVEDADES = [
     titulo: "🧾 Facturas: todos los campos del Excel del Drive",
     cambios: [
       "Las facturas recibidas llevan su nº de registro correlativo (FACR_001, FACR_002…), que se rellena solo y es el «Nº factura» del Excel. El nº que pone el proveedor se sigue guardando aparte.",
+      "Las facturas emitidas completas se numeran FACE_001, FACE_002… (antes FC2026/1). Simplificadas, rectificativas y recapitulativas siguen con su prefijo (FS, FRC, FRP).",
       "Al meter una factura ahora se piden todos los datos de la plantilla del Drive: tipo de operación, categoría (recibidas), estado y fecha de pago o de cobro. También hay IVA del 5,2 %.",
       "Las facturas recibidas se apuntan solas en «Registro de Facturas Recibidas 2026» y las emitidas en el Excel de la carpeta «libro», cada una en la hoja de su mes.",
       "En la lista de facturas, el botón ⚠️ Completar marca las que tienen datos sin rellenar; con ✏️ puedes editar cualquier factura.",
