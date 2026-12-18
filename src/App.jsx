@@ -604,21 +604,27 @@ const EXCEL_TIPOS_OP={
 const EXCEL_CATEGORIAS=["Bienes corrientes","Gastos","Bienes de inversión"];
 const EXCEL_ESTADOS=tipo=>["Pendiente",tipo==="ingresos"?"Cobrada":"Pagada","Vencida","Anulada"];
 const IVA_OPCIONES=["0%","4%","5.2%","10%","21%"];
+// Nº de registro de las facturas recibidas: FACR_001, FACR_002… (el siguiente al más alto que ya haya)
+const PREF_REGISTRO_RECIBIDAS="FACR_";
+function siguienteRegistroRecibida(facturas,excluirId){
+  const nums=(facturas||[]).filter(f=>f.id!==excluirId).map(f=>{ const m=String(f.num_registro||"").match(/^FACR[_\s/-]*(\d+)$/i); return m?parseInt(m[1],10):0; });
+  return PREF_REGISTRO_RECIBIDAS+String((nums.length?Math.max(...nums):0)+1).padStart(3,"0");
+}
 // Estado para el Excel: «Anulada» si se marcó así; si el banco la da por pagada/cobrada, esa; si no, el que se eligió al meterla
 const estadoExcel=(r,tipo)=>r.estado_pago==="Anulada"?"Anulada":r.pagado?EXCEL_ESTADOS(tipo)[1]:(EXCEL_ESTADOS(tipo).includes(r.estado_pago)?r.estado_pago:"Pendiente");
 // Qué le falta a una factura para rellenar todas las columnas de su plantilla
 const faltanExcel=(r,tipo)=>[!r.tipo_operacion&&"tipo de operación",tipo==="gastos"&&!r.categoria&&"categoría",
-  tipo==="gastos"&&!r.num_factura&&"nº de factura",
+  tipo==="gastos"&&!r.num_registro&&"nº de registro (FACR_…)",
   estadoExcel(r,tipo)===EXCEL_ESTADOS(tipo)[1]&&!r.fecha_pago&&(tipo==="ingresos"?"fecha de cobro":"fecha de pago")].filter(Boolean);
 const _excel={facturas:new Map(),borrar:new Map(),timer:null,avisado:false};
 const _filaExcel=(r,tipo)=>({id:r.id,tipo,fecha:r.fecha||"",ref:r.ref||"",num_factura:r.num_factura||"",descripcion:r.descripcion||"",
   proyecto:r.proyecto||"",base:r.base||"",iva:r.iva||"",total:r.total||"",pagado:!!r.pagado,signo:(r.ref||"").startsWith("FRC")&&(r.frcSign||r.frc_sign)==="-"?"-":"+",
-  pdf:r.linkFactura||r.link_factura||"",tipo_operacion:r.tipo_operacion||"",categoria:tipo==="gastos"?(r.categoria||""):"",
+  pdf:r.linkFactura||r.link_factura||"",num_registro:tipo==="gastos"?(r.num_registro||""):"",tipo_operacion:r.tipo_operacion||"",categoria:tipo==="gastos"?(r.categoria||""):"",
   estado:estadoExcel(r,tipo),fecha_pago:r.fecha_pago||""});
 // Columnas nuevas de la tabla facturas (supabase/facturas_campos_excel.sql). Si aún no existen en la base de datos,
 // se guarda sin ellas para no perder la factura.
-const CAMPOS_EXCEL_BD=["tipo_operacion","categoria","estado_pago","fecha_pago"];
-const camposExcelBD=r=>({tipo_operacion:r.tipo_operacion||"",categoria:r.categoria||"",estado_pago:r.estado_pago||"",fecha_pago:r.fecha_pago||""});
+const CAMPOS_EXCEL_BD=["num_registro","tipo_operacion","categoria","estado_pago","fecha_pago"];
+const camposExcelBD=r=>({num_registro:r.num_registro||"",tipo_operacion:r.tipo_operacion||"",categoria:r.categoria||"",estado_pago:r.estado_pago||"",fecha_pago:r.fecha_pago||""});
 const _sinCamposExcel=r=>{ const o={...r}; CAMPOS_EXCEL_BD.forEach(k=>delete o[k]); return o; };
 const _faltaColumna=error=>error&&(error.code==="PGRST204"||/column/i.test(error.message||""))&&CAMPOS_EXCEL_BD.some(k=>(error.message||"").includes(k));
 async function guardarFacturasBD(filas,etiqueta){
@@ -2420,6 +2426,8 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   // Emitidas: se respeta el nº que trae la factura escaneada; si no trae, el correlativo siguiente
   const [refEdit, setRefEdit] = useState(()=>emit ? (factura.ref||siguienteRef("FC")) : (factura.ref||""));
   const [numProv, setNumProv] = useState(factura.num_factura||"");
+  const [numReg, setNumReg] = useState(()=>emit?"":(factura.num_registro||siguienteRegistroRecibida(facturas,factura.id)));
+  const numRegRepe=!emit&&numReg.trim()&&(facturas||[]).some(f=>f.id!==factura.id&&String(f.num_registro||"").trim().toUpperCase()===numReg.trim().toUpperCase());
   const [fecha, setFecha] = useState(factura.fecha||"");
   const [desc, setDesc] = useState(factura.descripcion||"");
   const [proyecto, setProyecto] = useState(factura.proyecto||"");
@@ -2437,7 +2445,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   function selectTipo(t){ setTipoSel(t); if(emit) setRefEdit(siguienteRef(t)); }
   const fechaOk=/^\d{2}\/\d{2}\/\d{4}$/.test(fecha);
   const faltan=[!pdf&&!editar&&"PDF",!fechaOk&&"fecha (DD/MM/AAAA)",!numE(base)&&!numE(total)&&"importe",!refEdit&&(emit?"nº de factura":"concepto"),
-    !emit&&!numProv.trim()&&"nº de factura del proveedor",!desc.trim()&&(emit?"cliente":"proveedor"),
+    !emit&&!numReg.trim()&&"nº de registro",numRegRepe&&`nº de registro ${numReg.trim()} repetido`,!desc.trim()&&(emit?"cliente":"proveedor"),
     !tipoOp&&"tipo de operación",!emit&&!categoria&&"categoría",
     (pagadaSel&&!fechaPago||!fechaPagoOk)&&(emit?"fecha de cobro (DD/MM/AAAA)":"fecha de pago (DD/MM/AAAA)")].filter(Boolean);
   const lab={fontSize:10,fontWeight:700,color:"#3D3A36",marginBottom:5};
@@ -2465,7 +2473,12 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
               {emit&&<div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente {tipoSel}: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setRefEdit(siguienteRef(tipoSel))}>{siguienteRef(tipoSel)}</b></div>}
             </div>)}
           {campo("Fecha *",<input value={fecha} onChange={e=>setFecha(e.target.value)} placeholder="DD/MM/AAAA" style={{...inp,borderColor:fecha&&!fechaOk?"#F5C2C2":"#E5E2DD"}}/>)}
-          {!emit&&campo("Nº de factura (del proveedor) *",<input value={numProv} onChange={e=>setNumProv(e.target.value)} placeholder="Ej: 2026-0153" style={inp}/>)}
+          {!emit&&campo("Nº factura (registro) *",
+            <div>
+              <input value={numReg} onChange={e=>setNumReg(e.target.value)} placeholder="FACR_001" style={{...inp,fontWeight:700,borderColor:numRegRepe||!numReg.trim()?"#F5C2C2":"#E5E2DD"}}/>
+              <div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setNumReg(siguienteRegistroRecibida(facturas,factura.id))}>{siguienteRegistroRecibida(facturas,factura.id)}</b></div>
+            </div>)}
+          {!emit&&campo("Nº de factura del proveedor",<input value={numProv} onChange={e=>setNumProv(e.target.value)} placeholder="Ej: 2026-0153" style={inp}/>)}
           {campo(emit?"Cliente *":"Proveedor *",<input value={desc} onChange={e=>setDesc(e.target.value)} placeholder={emit?"Cliente · concepto":"Proveedor"} style={inp}/>)}
           {campo("Proyecto",
             <select value={proyecto} onChange={e=>setProyecto(e.target.value)} style={inp}>
@@ -2504,7 +2517,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
           <button disabled={!!faltan.length} title={faltan.length?"Falta: "+faltan.join(", "):""} onClick={()=>onConfirm({...factura,
               ref:refEdit.trim(), num_factura:emit?(factura.num_factura||""):numProv.trim(), fecha, descripcion:desc.trim(), proyecto,
               base:String(base).trim(), iva, total:String(total).trim()||(numE(base)*(1+(parseFloat(iva)||0)/100)).toFixed(2),
-              linkFactura:pdf, tipo_operacion:tipoOp, categoria:emit?"":categoria, estado_pago:estado, fecha_pago:fechaPago.trim(),
+              linkFactura:pdf, num_registro:emit?(factura.num_registro||""):numReg.trim().toUpperCase(), tipo_operacion:tipoOp, categoria:emit?"":categoria, estado_pago:estado, fecha_pago:fechaPago.trim(),
               _pendiente:undefined, _fileNombre:undefined, _editar:undefined})}
             style={{background:faltan.length?"#B5AFA8":"#059669",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:12,fontWeight:700,cursor:faltan.length?"not-allowed":"pointer",fontFamily:"inherit"}}>
             {editar?"💾 Guardar cambios":"✅ Confirmar y añadir"}
@@ -3004,7 +3017,7 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                       <div style={{fontSize:9,color:"#3D3A36",fontWeight:600,marginTop:2}}>↩️ rectificada por {pagoInfo.rectPor[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`].join(", ")}</div>
                                     )}
                                   </td>
-                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}><Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº factura" w="95px" bold/></td>}
+                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}>{r.num_registro&&<div style={{fontSize:10,fontWeight:800,color:"#3D3A36",marginBottom:2}}>{r.num_registro}</div>}<Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº proveedor" w="95px" bold/></td>}
                                   <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder="Ej: Proyecto · concepto" w="160px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
                                   <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
                                   <td style={{padding:"3px 5px",textAlign:"center"}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}

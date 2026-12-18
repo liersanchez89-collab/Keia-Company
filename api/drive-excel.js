@@ -1,7 +1,7 @@
 // Pasa las facturas emitidas/recibidas de la app al Excel de facturas del Drive compartido.
 // La app lo llama al aprobar o cambiar una factura: POST /api/drive-excel con
 // { facturas: [{ id, tipo: "ingresos"|"gastos", fecha, ref, num_factura, descripcion, proyecto, base, iva, total, pagado, pdf, signo,
-//                 tipo_operacion, categoria, estado, fecha_pago }],
+//                 num_registro, tipo_operacion, categoria, estado, fecha_pago }],
 //   borrar: [{ id, tipo }] } y la sesión de quien la cambia. El Apps Script (DRIVE_SCRIPT_URL) escribe una fila por factura:
 // las recibidas en "REGISTRO DE FACTURAS RECIBIDAS <año>" y las emitidas en "REGISTRO DE FACTURAS EMITIDAS <año>",
 // en la hoja del mes de la factura.
@@ -37,7 +37,7 @@ export default async function handler(req, res) {
         descripcion: txt(f.descripcion), proyecto: txt(f.proyecto, 80), base: txt(f.base, 20), iva: txt(f.iva, 6),
         total: txt(f.total, 20), pagado: !!f.pagado, signo: f.signo === "-" ? "-" : "+",
         pdf: /^https:\/\//.test(String(f.pdf || "")) ? txt(f.pdf, 500) : "", persona: yo.nombre,
-        tipo_operacion: txt(f.tipo_operacion, 60), categoria: txt(f.categoria, 60), estado: txt(f.estado, 20), fecha_pago: txt(f.fecha_pago, 12),
+        num_registro: txt(f.num_registro, 40), tipo_operacion: txt(f.tipo_operacion, 60), categoria: txt(f.categoria, 60), estado: txt(f.estado, 20), fecha_pago: txt(f.fecha_pago, 12),
       }));
     const borrar = (Array.isArray(body?.borrar) ? body.borrar : []).slice(0, 200)
       .filter(b => b && b.id != null && tipos.includes(b.tipo)).map(b => ({ id: txt(b.id, 40), tipo: b.tipo }));

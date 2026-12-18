@@ -90,7 +90,8 @@ function subcarpeta(padre, nombre, soloExacta) {
 //   Emitidas:  Nº factura · Fecha · Cliente · Tipo operación · Base imponible · % IVA · Cuota IVA · Total factura · Estado · Fecha de cobro
 // La factura va a la hoja del mes de su fecha, en la primera fila libre. Solo se escriben las columnas "azules":
 // Cuota IVA y Total factura son fórmulas de la plantilla y no se tocan (si una fila no las tiene, se ponen).
-// Concepto, proyecto, PDF y quién la subió van en una nota en la celda del Nº factura. Categoría, tipo de operación
+// En recibidas, «Nº factura» es el nº de registro de la app (FACR_001, FACR_002…); el nº del proveedor,
+// concepto, proyecto, PDF y quién la subió van en una nota en la celda del Nº factura. Categoría, tipo de operación
 // y fecha de pago/cobro que la app no conozca (facturas antiguas) no borran lo que ya se haya puesto a mano.
 // Cada fila lleva una marca invisible (keia_factura) para actualizarla en vez de duplicarla; si cambia la fecha
 // a otro mes, la fila vieja se vacía y se escribe en el mes nuevo. Al borrar en la app, la fila se vacía
@@ -192,7 +193,7 @@ function valoresFactura(f, tipo) {
   const base = aNum(f.base), pct = parseFloat(String(f.iva || "").replace(",", ".").replace("%", ""));
   const estadosOk = emit ? ["Pendiente", "Cobrada", "Vencida", "Anulada"] : ["Pendiente", "Pagada", "Vencida", "Anulada"];
   return {
-    numero: emit ? (f.ref || "") : (f.num_factura || f.ref || ""),
+    numero: emit ? (f.ref || "") : (f.num_registro || f.num_factura || ""),
     fecha: aFecha(f.fecha) || "",
     contraparte: f.descripcion || "",
     categoria: emit ? "" : (f.categoria || ""),
@@ -209,6 +210,7 @@ const TIPO_OP_DEFECTO = { ingresos: "Venta interior", gastos: "Compra interior" 
 
 function notaFactura(f, tipo) {
   return [
+    tipo === "gastos" && f.num_factura ? "Nº de factura del proveedor: " + f.num_factura : "",
     tipo === "gastos" && f.ref ? "Concepto: " + f.ref : "",
     f.proyecto ? "Proyecto: " + f.proyecto : "",
     f.pdf ? "PDF: " + f.pdf : "",
