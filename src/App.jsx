@@ -658,8 +658,8 @@ async function pasarTodasAlExcel(tipo,lista){
   const filas=(lista||[]).filter(_conDatos).map(r=>_filaExcel(r,tipo));
   if(!filas.length){ alert("No hay facturas que pasar."); return; }
   let hechas=0; const saltadas=[];
-  for(let i=0;i<filas.length;i+=40){
-    const r=await _postExcel(filas.slice(i,i+40),[]);
+  for(let i=0;i<filas.length;i+=15){
+    const r=await _postExcel(filas.slice(i,i+15),[]);
     saltadas.push(...(r?.saltadas||[]));
     if(!r?.ok){ alert(`⚠️ No se han podido pasar al Excel${hechas?` (se pasaron ${hechas})`:""}: `+_textoErrorExcel(r)); return; }
     hechas+=r.hechas?.length||0;

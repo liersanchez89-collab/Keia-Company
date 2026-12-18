@@ -90,7 +90,8 @@ function subcarpeta(padre, nombre, soloExacta) {
 //   Emitidas:  Nº factura · Fecha · Cliente · Tipo operación · Base imponible · % IVA · Cuota IVA · Total factura · Estado · Fecha de cobro
 // La factura va a la hoja del mes de su fecha, en la primera fila libre. Solo se escriben las columnas "azules":
 // Cuota IVA y Total factura son fórmulas de la plantilla y no se tocan (si una fila no las tiene, se ponen).
-// Concepto, proyecto, PDF y quién la subió van en una nota en la celda del Nº factura.
+// Concepto, proyecto, PDF y quién la subió van en una nota en la celda del Nº factura. Categoría, tipo de operación
+// y fecha de pago/cobro que la app no conozca (facturas antiguas) no borran lo que ya se haya puesto a mano.
 // Cada fila lleva una marca invisible (keia_factura) para actualizarla en vez de duplicarla; si cambia la fecha
 // a otro mes, la fila vieja se vacía y se escribe en el mes nuevo. Al borrar en la app, la fila se vacía
 // (no se borra, para no mover los totales de la derecha).
@@ -166,9 +167,16 @@ function cabeceraMes(sh) {
   return null;
 }
 
+// Fechas como las guarda la app: DD/MM/AAAA (también D-M-AA, D.M.AAAA o AAAA-MM-DD)
 function aFecha(f) {
-  const m = String(f || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  return m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+  const s = String(f || "").trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);
+  if (!m) return null;
+  const anio = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+  const d = new Date(anio, Number(m[2]) - 1, Number(m[1]));
+  return d.getMonth() === Number(m[2]) - 1 ? d : null; // 31/02 no vale
 }
 function aNum(x) {
   const s = String(x == null ? "" : x).trim().replace(/\s|€/g, "");
@@ -178,24 +186,26 @@ function aNum(x) {
   return isNaN(n) ? "" : Math.round(n * 100) / 100;
 }
 
-// Valores de las columnas azules para una factura
+// Valores de las columnas azules para una factura ("" = la app no lo sabe)
 function valoresFactura(f, tipo) {
   const emit = tipo === "ingresos";
   const base = aNum(f.base), pct = parseFloat(String(f.iva || "").replace(",", ".").replace("%", ""));
   const estadosOk = emit ? ["Pendiente", "Cobrada", "Vencida", "Anulada"] : ["Pendiente", "Pagada", "Vencida", "Anulada"];
-  const estado = estadosOk.indexOf(f.estado) >= 0 ? f.estado : "Pendiente";
   return {
     numero: emit ? (f.ref || "") : (f.num_factura || f.ref || ""),
     fecha: aFecha(f.fecha) || "",
     contraparte: f.descripcion || "",
-    categoria: f.categoria || "",
-    tipoOp: f.tipo_operacion || (emit ? "Venta interior" : "Compra interior"),
+    categoria: emit ? "" : (f.categoria || ""),
+    tipoOp: f.tipo_operacion || "",
     base: base === "" ? "" : (f.signo === "-" ? -Math.abs(base) : base),
     ivaPct: isNaN(pct) ? "" : Math.round(pct * 10) / 1000,
-    estado: estado,
+    estado: estadosOk.indexOf(f.estado) >= 0 ? f.estado : "Pendiente",
     fechaPago: aFecha(f.fecha_pago) || "",
   };
 }
+// Si la app no manda estos datos (facturas antiguas), se respeta lo que ya haya en el Excel
+const SI_VACIO_SE_RESPETA = ["categoria", "tipoOp", "fechaPago"];
+const TIPO_OP_DEFECTO = { ingresos: "Venta interior", gastos: "Compra interior" };
 
 function notaFactura(f, tipo) {
   return [
@@ -207,113 +217,144 @@ function notaFactura(f, tipo) {
 }
 
 const COLS_AZULES = ["numero", "fecha", "contraparte", "categoria", "tipoOp", "base", "ivaPct", "estado", "fechaPago"];
+const FORMATOS = { fecha: "dd/mm/yyyy", fechaPago: "dd/mm/yyyy", base: "#,##0.00 €", ivaPct: "0.0%" };
 
 // Vacía una fila de factura (solo las columnas azules: las fórmulas se quedan)
 function vaciarFila(sh, cab, fila) {
-  COLS_AZULES.forEach(c => { if (cab.col[c]) sh.getRange(fila, cab.col[c]).clearContent().clearNote(); });
+  COLS_AZULES.forEach(c => { if (cab.col[c]) sh.getRange(fila, cab.col[c]).clearContent(); });
+  sh.getRange(fila, cab.col.numero).clearNote();
 }
 
-// Primera fila libre debajo de los títulos
-function filaLibre(sh, cab) {
+// Primera fila libre debajo de los títulos (sin Nº, fecha, proveedor/cliente ni base)
+function filaLibre(sh, cab, ocupadas) {
   const n = sh.getMaxRows() - cab.fila;
   const vals = sh.getRange(cab.fila + 1, 1, n, cab.ncol).getValues();
   const mirar = ["numero", "fecha", "contraparte", "base"].filter(c => cab.col[c]).map(c => cab.col[c] - 1);
-  for (let i = 0; i < vals.length; i++) if (mirar.every(j => vals[i][j] === "" || vals[i][j] === null)) return cab.fila + 1 + i;
+  for (let i = 0; i < vals.length; i++) {
+    const fila = cab.fila + 1 + i;
+    if (ocupadas[fila]) continue;
+    if (mirar.every(j => vals[i][j] === "" || vals[i][j] === null)) return fila;
+  }
   sh.insertRowsAfter(sh.getMaxRows(), 50);
   return cab.fila + 1 + n;
 }
 
-// Marca de la factura en el Excel: { sh, fila, md } o null
-function marcaDe(ss, clave) {
-  const md = ss.createDeveloperMetadataFinder().withKey("keia_factura").withValue(clave).find();
-  for (let i = 0; i < md.length; i++) {
-    const r = md[i].getLocation().getRow();
-    if (r) return { sh: r.getSheet(), fila: r.getRow(), md: md[i] };
-  }
-  return null;
+// Todas las marcas keia_factura de un Excel, de una vez: { clave: { sh, fila, md } }
+function marcasDe(ss) {
+  const out = {};
+  ss.createDeveloperMetadataFinder().withKey("keia_factura").find().forEach(function (md) {
+    const r = md.getLocation().getRow();
+    if (r) out[md.getValue()] = { sh: r.getSheet(), fila: r.getRow(), md: md };
+  });
+  return out;
 }
+const filasMarcadas = (marcas, sh) => {
+  const o = {};
+  Object.keys(marcas).forEach(k => { if (marcas[k].sh.getSheetId() === sh.getSheetId()) o[marcas[k].fila] = k; });
+  return o;
+};
 
-function escribirFactura(ss, f, tipo) {
+function escribirFactura(ss, marcas, f, tipo) {
   const fecha = aFecha(f.fecha);
-  if (!fecha) return "sin fecha (DD/MM/AAAA)";
+  if (!fecha) return "sin fecha válida";
   const sh = ss.getSheets().filter(x => normTxt(x.getName()) === normTxt(MESES[fecha.getMonth()]))[0];
   if (!sh) return "no hay hoja «" + MESES[fecha.getMonth()] + "» en " + ss.getName();
   const cab = cabeceraMes(sh);
   if (!cab) return "no encuentro la fila de títulos en la hoja " + sh.getName();
   const clave = "keia_" + tipo + "_" + f.id;
   const v = valoresFactura(f, tipo);
+  const ocupadas = filasMarcadas(marcas, sh);
 
   let fila = 0;
-  const marca = marcaDe(ss, clave);
+  const marca = marcas[clave];
   if (marca) {
     if (marca.sh.getSheetId() === sh.getSheetId() && marca.fila > cab.fila) fila = marca.fila;
     else { // cambió de mes: se vacía la fila vieja
       const cabVieja = cabeceraMes(marca.sh);
       if (cabVieja && marca.fila > cabVieja.fila) vaciarFila(marca.sh, cabVieja, marca.fila);
       marca.md.remove();
+      delete marcas[clave];
     }
   }
-  if (!fila && v.numero && cab.col.numero) { // ya metida a mano con el mismo nº: se actualiza esa fila
+  // Metida antes a mano con el mismo nº (y mismo proveedor/cliente): se actualiza esa fila en vez de duplicarla
+  if (!fila && v.numero && cab.col.numero) {
     const n = sh.getMaxRows() - cab.fila;
-    const nums = sh.getRange(cab.fila + 1, cab.col.numero, n, 1).getDisplayValues();
-    for (let i = 0; i < nums.length; i++) if (normTxt(nums[i][0]) && normTxt(nums[i][0]) === normTxt(v.numero)) { fila = cab.fila + 1 + i; break; }
+    const vals = sh.getRange(cab.fila + 1, 1, n, cab.ncol).getDisplayValues();
+    for (let i = 0; i < vals.length; i++) {
+      const r = cab.fila + 1 + i, num = normTxt(vals[i][cab.col.numero - 1]);
+      const contra = cab.col.contraparte ? normTxt(vals[i][cab.col.contraparte - 1]) : "";
+      if (num && num === normTxt(v.numero) && !ocupadas[r] && (!contra || !v.contraparte || contra === normTxt(v.contraparte))) { fila = r; break; }
+    }
   }
-  const nueva = !fila;
-  if (nueva) fila = filaLibre(sh, cab);
+  if (!fila) fila = filaLibre(sh, cab, ocupadas);
 
-  COLS_AZULES.forEach(c => { if (cab.col[c]) sh.getRange(fila, cab.col[c]).setValue(v[c]); });
-  if (cab.col.fecha) sh.getRange(fila, cab.col.fecha).setNumberFormat("dd/mm/yyyy");
-  if (cab.col.fechaPago) sh.getRange(fila, cab.col.fechaPago).setNumberFormat("dd/mm/yyyy");
-  if (cab.col.base) sh.getRange(fila, cab.col.base).setNumberFormat("#,##0.00 €");
-  if (cab.col.ivaPct) sh.getRange(fila, cab.col.ivaPct).setNumberFormat("0.0%");
-  sh.getRange(fila, cab.col.numero).setNote(notaFactura(f, tipo));
-  // Fórmulas de Cuota IVA y Total por si la fila no las tiene (con comas: así las pide Apps Script)
+  // Una sola escritura para toda la fila: columnas azules con su valor, las demás (fórmulas) como estaban
+  const rango = sh.getRange(fila, 1, 1, cab.ncol);
+  const actual = rango.getValues()[0], formulas = rango.getFormulas()[0], formatos = rango.getNumberFormats()[0];
+  const campoDe = {};
+  Object.keys(cab.col).forEach(c => { campoDe[cab.col[c] - 1] = c; });
+  const fila1 = actual.map(function (val, i) {
+    const c = campoDe[i];
+    if (formulas[i]) return formulas[i];
+    if (!c || COLS_AZULES.indexOf(c) < 0) return val;
+    let nuevo = v[c];
+    if (nuevo === "" && SI_VACIO_SE_RESPETA.indexOf(c) >= 0 && val !== "") nuevo = val;
+    if (nuevo === "" && c === "tipoOp") nuevo = TIPO_OP_DEFECTO[tipo];
+    return nuevo;
+  });
+  // Cuota IVA y Total, por si la fila no tiene las fórmulas (con comas: así las pide Apps Script)
   const L = n => sh.getRange(1, n).getA1Notation().replace(/\d+/g, "");
-  if (cab.col.cuota && cab.col.base && cab.col.ivaPct && !sh.getRange(fila, cab.col.cuota).getFormula()) {
+  if (cab.col.cuota && cab.col.base && cab.col.ivaPct && !formulas[cab.col.cuota - 1]) {
     const b = L(cab.col.base) + fila, p = L(cab.col.ivaPct) + fila;
-    sh.getRange(fila, cab.col.cuota).setFormula('=IF(OR(' + b + '="",' + p + '=""),"",ROUND(' + b + '*' + p + ',2))');
+    fila1[cab.col.cuota - 1] = '=IF(OR(' + b + '="",' + p + '=""),"",ROUND(' + b + '*' + p + ',2))';
   }
-  if (cab.col.total && cab.col.cuota && cab.col.base && !sh.getRange(fila, cab.col.total).getFormula()) {
+  if (cab.col.total && cab.col.cuota && cab.col.base && !formulas[cab.col.total - 1]) {
     const b = L(cab.col.base) + fila, q = L(cab.col.cuota) + fila;
-    sh.getRange(fila, cab.col.total).setFormula('=IF(' + q + '="","",' + b + '+' + q + ')');
+    fila1[cab.col.total - 1] = '=IF(' + q + '="","",' + b + '+' + q + ')';
   }
-  if (!marca || marca.sh.getSheetId() !== sh.getSheetId() || marca.fila !== fila)
-    sh.getRange(fila + ":" + fila).addDeveloperMetadata("keia_factura", clave);
+  rango.setValues([fila1]);
+  rango.setNumberFormats([formatos.map((fmt, i) => FORMATOS[campoDe[i]] || fmt)]);
+  sh.getRange(fila, cab.col.numero).setNote(notaFactura(f, tipo));
+  if (!marcas[clave]) {
+    const md = sh.getRange(fila + ":" + fila).addDeveloperMetadata("keia_factura", clave);
+    marcas[clave] = { sh: sh, fila: fila, md: md };
+  }
   return "";
 }
 
-function borrarFactura(ss, b, tipo) {
-  const marca = marcaDe(ss, "keia_" + tipo + "_" + b.id);
+function borrarFactura(ss, marcas, id, tipo) {
+  const clave = "keia_" + tipo + "_" + id, marca = marcas[clave];
   if (!marca) return;
   const cab = cabeceraMes(marca.sh);
   if (cab && marca.fila > cab.fila) vaciarFila(marca.sh, cab, marca.fila);
   marca.md.remove();
+  delete marcas[clave];
 }
 
 function facturaExcel(d) {
   const hechas = [], saltadas = [], urls = {};
-  const libros = {};
+  const libros = {}; // tipo+año → { ss, marcas } o null
   const libro = (tipo, anio) => {
     const k = tipo + anio;
-    if (!(k in libros)) libros[k] = excelDe(tipo, anio);
+    if (!(k in libros)) { const ss = excelDe(tipo, anio); libros[k] = ss ? { ss: ss, marcas: marcasDe(ss) } : null; }
     return libros[k];
   };
   (d.facturas || []).forEach(function (f) {
     const fecha = aFecha(f.fecha);
-    if (!fecha) { saltadas.push({ id: f.id, motivo: "sin fecha" }); return; }
-    const ss = libro(f.tipo, fecha.getFullYear());
-    if (!ss) { saltadas.push({ id: f.id, motivo: "no hay Excel de " + (f.tipo === "ingresos" ? "emitidas " : "recibidas ") + fecha.getFullYear() }); return; }
-    // Si la factura estaba en el Excel de otro año, se vacía allí
-    [fecha.getFullYear() - 1, fecha.getFullYear() + 1].forEach(a => { const otro = libro(f.tipo, a); if (otro) borrarFactura(otro, f, f.tipo); });
-    const error = escribirFactura(ss, f, f.tipo);
+    if (!fecha) { saltadas.push({ id: f.id, motivo: "sin fecha válida" }); return; }
+    const anio = fecha.getFullYear(), L = libro(f.tipo, anio);
+    if (!L) { saltadas.push({ id: f.id, motivo: "no hay Excel de facturas " + (f.tipo === "ingresos" ? "emitidas " : "recibidas ") + anio }); return; }
+    // Si estaba apuntada en el Excel de otro año (le cambiaron la fecha), se vacía allí
+    [anio - 1, anio + 1].forEach(a => { const o = libro(f.tipo, a); if (o) borrarFactura(o.ss, o.marcas, f.id, f.tipo); });
+    const error = escribirFactura(L.ss, L.marcas, f, f.tipo);
     if (error) saltadas.push({ id: f.id, motivo: error });
-    else { hechas.push(f.id); urls[f.tipo] = ss.getUrl(); }
+    else { hechas.push(f.id); urls[f.tipo] = L.ss.getUrl(); }
   });
   (d.borrar || []).forEach(function (b) {
     const anio = new Date().getFullYear();
-    [anio - 1, anio, anio + 1].forEach(a => { const ss = libro(b.tipo, a); if (ss) borrarFactura(ss, b, b.tipo); });
+    [anio - 1, anio, anio + 1].forEach(a => { const o = libro(b.tipo, a); if (o) borrarFactura(o.ss, o.marcas, b.id, b.tipo); });
   });
-  if (!hechas.length && saltadas.length && (d.facturas || []).length)
+  if (!hechas.length && saltadas.length)
     return { ok: false, error: "No se ha apuntado ninguna: " + saltadas.map(s => s.motivo).filter((m, i, a) => a.indexOf(m) === i).join("; "), saltadas: saltadas };
   return { ok: true, hechas: hechas, saltadas: saltadas, url: urls.gastos || urls.ingresos || "", urls: urls };
 }

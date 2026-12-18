@@ -5,6 +5,8 @@
 //   borrar: [{ id, tipo }] } y la sesión de quien la cambia. El Apps Script (DRIVE_SCRIPT_URL) escribe una fila por factura:
 // las recibidas en "REGISTRO DE FACTURAS RECIBIDAS <año>" y las emitidas en "REGISTRO DE FACTURAS EMITIDAS <año>",
 // en la hoja del mes de la factura.
+export const config = { maxDuration: 60 }; // pasar muchas facturas de golpe tarda
+
 const SB_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const txt = (v, n = 300) => String(v ?? "").slice(0, n);
