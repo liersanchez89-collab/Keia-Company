@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-21-2",
+    fecha: "21/12/2026",
+    titulo: "🎯 Objetivos de lectura, más a mano",
+    cambios: [
+      "Los objetivos de lectura tienen su propia pestaña en Checkpoints: «🎯 Objetivos de lectura».",
+      "Arriba de Bookpoints sale una tarjeta con tus objetivos (por leer, leyendo, leídos). Tócala para ir directo a ellos.",
+    ],
+  },
+  {
     id: "2026-12-21-1",
     fecha: "21/12/2026",
     titulo: "🎯 Objetivos de lectura en Bookpoints",

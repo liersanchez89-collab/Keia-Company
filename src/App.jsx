@@ -2061,7 +2061,7 @@ function CheckpointsTab({bp,setBP,bpGroups,setBPGroups,cv,setCV,cvGroups,setCVGr
   return(
     <div>
       <div style={{display:"flex",gap:0,borderBottom:"1px solid #E5E2DD",marginBottom:20}}>
-        {[{id:"bookpoints",label:"📚 Bookpoints"},{id:"customers",label:"🤝 Customers"}].map(t=>(
+        {[{id:"bookpoints",label:"📚 Bookpoints"},{id:"objetivos",label:"🎯 Objetivos de lectura"},{id:"customers",label:"🤝 Customers"}].map(t=>(
           <button key={t.id} onClick={()=>setSub(t.id)} style={{
             background:"transparent",color:sub===t.id?"#2B2926":"#6B665F",border:"none",
             borderBottom:sub===t.id?"2px solid #1C1C1E":"2px solid transparent",
@@ -2070,7 +2070,8 @@ function CheckpointsTab({bp,setBP,bpGroups,setBPGroups,cv,setCV,cvGroups,setCVGr
           }}>{t.label}</button>
         ))}
       </div>
-      {sub==="bookpoints"&&<BookpointsTab data={bp} setData={setBP} groups={bpGroups} setGroups={setBPGroups}/>}
+      {sub==="bookpoints"&&<BookpointsTab data={bp} setData={setBP} groups={bpGroups} setGroups={setBPGroups} irObjetivos={()=>setSub("objetivos")}/>}
+      {sub==="objetivos"&&<ObjetivosLectura setBP={setBP}/>}
       {sub==="customers" &&<CustomersTab  data={cv} setData={setCV} projects={projects} groups={cvGroups} setGroups={setCVGroups}/>}
     </div>
   );
@@ -2119,22 +2120,36 @@ function GroupManager({groups,setGroups,color}){
   );
 }
 
-function BookpointsTab({data,setData,groups,setGroups}){
-  const [vista,setVista]=useState("lecturas");
+function BookpointsTab({data,setData,groups,setGroups,irObjetivos}){
   return(
     <div>
-      <div style={{display:"inline-flex",gap:4,background:"#F2F0ED",borderRadius:99,padding:3,marginBottom:14}}>
-        {[{id:"lecturas",label:"📖 Lecturas"},{id:"objetivos",label:"🎯 Objetivos"}].map(t=>(
-          <button key={t.id} onClick={()=>setVista(t.id)} style={{
-            background:vista===t.id?"#171717":"transparent",color:vista===t.id?"#FFF":"#57534E",
-            border:"none",borderRadius:99,padding:"6px 14px",fontSize:11,fontWeight:vista===t.id?700:500,
-            cursor:"pointer",fontFamily:"inherit"}}>{t.label}</button>
-        ))}
-      </div>
-      {vista==="lecturas"
-        ? <BookpointsLecturas data={data} setData={setData} groups={groups} setGroups={setGroups}/>
-        : <ObjetivosLectura setBP={setData}/>}
+      <ObjetivosBanner onClick={irObjetivos}/>
+      <BookpointsLecturas data={data} setData={setData} groups={groups} setGroups={setGroups}/>
     </div>
+  );
+}
+// Tarjeta grande arriba de Bookpoints con tus objetivos de lectura
+function ObjetivosBanner({onClick}){
+  const [objs]=useObjetivosBP();
+  const mios=(objs||[]).filter(o=>o.member===perfil.nombre);
+  const n=k=>mios.filter(o=>o.estado===k).length;
+  const leyendo=mios.filter(o=>o.estado==="leyendo").map(o=>o.libro).filter(Boolean);
+  const txt=!perfil.nombre?"Mira qué libros quiere leer cada persona del equipo."
+    : mios.length===0?"Todavía no tienes objetivos. Apunta los libros que quieres leer."
+    : `${n("pendiente")} por leer · ${n("leyendo")} leyendo · ${n("leido")} leídos`+(leyendo.length?` — Ahora: ${leyendo.slice(0,2).join(", ")}`:"");
+  return(
+    <button onClick={onClick} style={{width:"100%",textAlign:"left",display:"flex",alignItems:"center",gap:14,
+      background:"#171717",color:"#FFF",border:"none",borderRadius:14,padding:"14px 18px",marginBottom:16,
+      cursor:"pointer",fontFamily:"inherit",boxShadow:"0 6px 20px rgba(0,0,0,0.12)"}}>
+      <span style={{fontSize:28,lineHeight:1}}>🎯</span>
+      <span style={{flex:1,minWidth:0}}>
+        <span style={{display:"block",fontWeight:700,fontSize:14,fontFamily:FONT_TITULOS}}>Mis objetivos de lectura</span>
+        <span style={{display:"block",fontSize:11,color:"#FFFFFFB3",marginTop:3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{txt}</span>
+      </span>
+      <span style={{background:"#D94A32",color:"#FFF",borderRadius:99,padding:"7px 14px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}}>
+        {mios.length===0&&perfil.nombre?"+ Añadir":"Ver objetivos →"}
+      </span>
+    </button>
   );
 }
 
