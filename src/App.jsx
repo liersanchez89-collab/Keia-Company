@@ -581,17 +581,27 @@ async function descargarHtmlComoPdf(html,nombre,{horizontal=false,ancho=800}={})
   } finally { setTimeout(()=>ifr.remove(),1500); }
 }
 
-async function uploadFacturaPdf(file,tipo){
+// Foto o PDF de una factura: se guarda en la app y, si se sabe ya su nº (FACR_… / FACE_…), se copia en la carpeta
+// de facturas del Drive con ese nombre, el mismo que tiene su fila en el Excel
+const esArchivoFactura=f=>/^(application\/pdf|image\/)/.test(f.type||"")||/\.(pdf|jpe?g|png|heic|heif|webp)$/i.test(f.name||"");
+async function uploadFacturaPdf(file,tipo,nombre){
   const safe=(file.name||"factura.pdf").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\w.\-]+/g,"_");
   const path=`facturas/${Date.now()}_${safe}`;
   const {error}=await sb.storage.from("hoja_gasto").upload(path,file,{contentType:file.type||"application/pdf"});
   if(error) throw error;
-  // Copia automática en el Drive compartido del equipo (si falla, la factura queda igual en la app)
+  const url=sb.storage.from("hoja_gasto").getPublicUrl(path).data.publicUrl;
+  if(nombre) copiarFacturaDrive(url,tipo,nombre);
+  return url;
+}
+// Copia en el Drive compartido (02_FACTURAS/Facturas recibidas|emitidas) con el nº de la factura como nombre.
+// Si falla, la factura queda igual en la app.
+function copiarFacturaDrive(url,tipo,nombre){
+  const path=(String(url||"").match(/\/hoja_gasto\/(facturas\/[^?#]+)/)||[])[1];
+  if(!path||!String(nombre||"").trim()) return;
   sb.auth.getSession().then(({data})=>fetch("/api/drive-factura",{method:"POST",
     headers:{"Content-Type":"application/json",Authorization:`Bearer ${data?.session?.access_token||""}`},
-    body:JSON.stringify({path,tipo})})).then(r=>r.json()).then(r=>{ if(r&&r.ok===false) console.info("Drive:",r.motivo||r.error); })
+    body:JSON.stringify({path:decodeURIComponent(path),tipo,nombre:String(nombre).trim()})})).then(r=>r.json()).then(r=>{ if(r&&r.ok===false) console.info("Drive:",r.motivo||r.error); })
     .catch(e=>console.warn("Drive",e));
-  return sb.storage.from("hoja_gasto").getPublicUrl(path).data.publicUrl;
 }
 // ── Excel de facturas del Drive ──────────────────────────────────────────────
 // Cada factura emitida/recibida que se aprueba o se cambia se manda (agrupadas, a los 3 s) a /api/drive-excel,
@@ -672,28 +682,28 @@ async function pasarTodasAlExcel(tipo,lista){
   }
   alert(`✅ ${hechas} factura${hechas===1?"":"s"} ${tipo==="ingresos"?"emitida":"recibida"}${hechas===1?"":"s"} al día en el Excel del Drive (las que ya estaban se han actualizado, no duplicado).`+(saltadas.length?`\n\n⚠️ ${saltadas.length} sin apuntar: `+[...new Set(saltadas.map(x=>x.motivo))].join("; "):""));
 }
-function PdfCell({value,onChange,locked,onLock,tipo}){
+function PdfCell({value,onChange,locked,onLock,tipo,nombre}){
   const [subiendo,setSubiendo]=useState(false);
   const ref=useRef(null);
   function pick(){ if(locked){ onLock&&onLock(); return; } ref.current?.click(); }
   async function onFile(e){
     const file=e.target.files?.[0]; e.target.value="";
     if(!file) return;
-    if(file.type!=="application/pdf"&&!/\.pdf$/i.test(file.name)){ alert("La factura tiene que ser un PDF"); return; }
+    if(!esArchivoFactura(file)){ alert("La factura tiene que ser una foto o un PDF"); return; }
     setSubiendo(true);
-    try{ onChange(await uploadFacturaPdf(file,tipo)); }
-    catch(err){ console.error(err); alert("Error subiendo el PDF: "+err.message); }
+    try{ onChange(await uploadFacturaPdf(file,tipo,typeof nombre==="function"?nombre():nombre)); }
+    catch(err){ console.error(err); alert("Error subiendo la factura: "+err.message); }
     setSubiendo(false);
   }
   return(
     <div style={{display:"flex",alignItems:"center",gap:4,whiteSpace:"nowrap"}}>
-      <input ref={ref} type="file" accept="application/pdf,.pdf" style={{display:"none"}} onChange={onFile}/>
+      <input ref={ref} type="file" accept="application/pdf,.pdf,image/*" style={{display:"none"}} onChange={onFile}/>
       {value?(<>
-        <a href={value} target="_blank" rel="noreferrer" style={{background:"#F7F6F4",color:"#3D3A36",borderRadius:6,padding:"3px 8px",fontSize:10,fontWeight:700,textDecoration:"none"}} title="Abrir PDF">📄 PDF ↗</a>
-        <button onClick={pick} disabled={subiendo} title="Reemplazar PDF" style={{background:"none",border:"none",color:"#7F7973",cursor:"pointer",fontSize:11,padding:0,fontFamily:"inherit"}}>{subiendo?"…":"↻"}</button>
+        <a href={value} target="_blank" rel="noreferrer" style={{background:"#F7F6F4",color:"#3D3A36",borderRadius:6,padding:"3px 8px",fontSize:10,fontWeight:700,textDecoration:"none"}} title="Abrir factura">📄 Ver ↗</a>
+        <button onClick={pick} disabled={subiendo} title="Cambiar foto o PDF" style={{background:"none",border:"none",color:"#7F7973",cursor:"pointer",fontSize:11,padding:0,fontFamily:"inherit"}}>{subiendo?"…":"↻"}</button>
       </>):(
         <button onClick={pick} disabled={subiendo} style={{background:"#FDECEC",color:"#B91C1C",border:"1px solid #F5C2C2",borderRadius:6,padding:"3px 8px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}}>
-          {subiendo?"Subiendo…":"⚠️ Subir PDF"}
+          {subiendo?"Subiendo…":"⚠️ Subir factura"}
         </button>
       )}
     </div>
@@ -2593,12 +2603,10 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   const [pdf, setPdf] = useState(factura.linkFactura||"");
   // Emitidas: se respeta el nº que trae la factura escaneada; si no trae, el correlativo siguiente
   const [refEdit, setRefEdit] = useState(()=>emit ? (factura.ref||siguienteRef("FC")) : (factura.ref||""));
-  const [numProv, setNumProv] = useState(factura.num_factura||"");
   const [numReg, setNumReg] = useState(()=>emit?"":(factura.num_registro||siguienteRegistroRecibida(facturas,factura.id)));
   const numRegRepe=!emit&&numReg.trim()&&(facturas||[]).some(f=>f.id!==factura.id&&String(f.num_registro||"").trim().toUpperCase()===numReg.trim().toUpperCase());
   const [fecha, setFecha] = useState(factura.fecha||"");
   const [desc, setDesc] = useState(factura.descripcion||"");
-  const [proyecto, setProyecto] = useState(factura.proyecto||"");
   const [base, setBase] = useState(factura.base||"");
   const [iva, setIva] = useState(IVA_OPCIONES.includes(factura.iva)?factura.iva:"21%");
   const [total, setTotal] = useState(factura.total||"");
@@ -2612,8 +2620,8 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   const calcTotal=(b,i)=>{ const n=numE(b); if(n) setTotal((n*(1+(parseFloat(i)||0)/100)).toFixed(2)); };
   function selectTipo(t){ setTipoSel(t); if(emit) setRefEdit(siguienteRef(t)); }
   const fechaOk=/^\d{2}\/\d{2}\/\d{4}$/.test(fecha);
-  const faltan=[!pdf&&!editar&&"PDF",!fechaOk&&"fecha (DD/MM/AAAA)",!numE(base)&&!numE(total)&&"importe",!refEdit&&(emit?"nº de factura":"concepto"),
-    !emit&&!numReg.trim()&&"nº de registro",numRegRepe&&`nº de registro ${numReg.trim()} repetido`,!desc.trim()&&(emit?"cliente":"proveedor"),
+  const faltan=[!pdf&&!editar&&"foto o PDF",!fechaOk&&"fecha (DD/MM/AAAA)",!numE(base)&&!numE(total)&&"importe",emit&&!refEdit.trim()&&"nº de factura",
+    !emit&&!numReg.trim()&&"nº de factura",numRegRepe&&`nº de factura ${numReg.trim()} repetido`,!desc.trim()&&(emit?"cliente":"proveedor"),
     !tipoOp&&"tipo de operación",!emit&&!categoria&&"categoría",
     (pagadaSel&&!fechaPago||!fechaPagoOk)&&(emit?"fecha de cobro (DD/MM/AAAA)":"fecha de pago (DD/MM/AAAA)")].filter(Boolean);
   const lab={fontSize:10,fontWeight:700,color:"#3D3A36",marginBottom:5};
@@ -2622,7 +2630,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   return(
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}}>
       <div style={{background:"#FFFFFF",borderRadius:14,padding:22,maxWidth:520,width:"95%",maxHeight:"92vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.15)"}}>
-        <div style={{fontWeight:800,fontSize:14,color:"#171717",marginBottom:2,fontFamily:FONT_TITULOS}}>{editar?"✏️ Editar factura":"✅ Revisar y aprobar factura"} {emit?"emitida":"recibida"}</div>
+        <div style={{fontWeight:800,fontSize:14,color:"#171717",marginBottom:2,fontFamily:FONT_TITULOS}}>{factura._nueva?"➕ Nueva factura":editar?"✏️ Editar factura":"✅ Revisar y aprobar factura"} {emit?"emitida":"recibida"}</div>
         <div style={{fontSize:11,color:"#6B665F",marginBottom:14}}>{editar?"Cambia lo que quieras: se actualiza en la app y en su fila del Excel del Drive.":"Claude ha rellenado lo que ha leído. Revisa y completa lo que falte: así pasa entera a la app y al Excel del Drive."} Los campos con * son las columnas del «Registro de facturas {emit?"emitidas":"recibidas"}».</div>
         {emit&&campo("Tipo de factura",
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
@@ -2634,25 +2642,20 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
               }}>{t.label}</button>
             ))}
           </div>)}
+        {/* Los mismos campos y en el mismo orden que el «Registro de facturas» del Drive, más la foto/PDF */}
         <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"0 10px"}}>
-          {campo(emit?"Nº de factura *":"Concepto *",
+          {emit?campo("Nº factura *",
             <div>
-              <input value={refEdit} onChange={e=>setRefEdit(e.target.value)} placeholder={emit?"FACE_001":"Ej: material sello"} style={{...inp,fontWeight:700}}/>
-              {emit&&<div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente {tipoSel}: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setRefEdit(siguienteRef(tipoSel))}>{siguienteRef(tipoSel)}</b></div>}
-            </div>)}
-          {campo("Fecha *",<input value={fecha} onChange={e=>setFecha(e.target.value)} placeholder="DD/MM/AAAA" style={{...inp,borderColor:fecha&&!fechaOk?"#F5C2C2":"#E5E2DD"}}/>)}
-          {!emit&&campo("Nº factura (registro) *",
+              <input value={refEdit} onChange={e=>setRefEdit(e.target.value)} placeholder="FACE_001" style={{...inp,fontWeight:700}}/>
+              <div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente {tipoSel}: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setRefEdit(siguienteRef(tipoSel))}>{siguienteRef(tipoSel)}</b></div>
+            </div>)
+          :campo("Nº factura *",
             <div>
               <input value={numReg} onChange={e=>setNumReg(e.target.value)} placeholder="FACR_001" style={{...inp,fontWeight:700,borderColor:numRegRepe||!numReg.trim()?"#F5C2C2":"#E5E2DD"}}/>
               <div style={{fontSize:10,color:"#7F7973",marginTop:3}}>Siguiente: <b style={{cursor:"pointer",textDecoration:"underline"}} onClick={()=>setNumReg(siguienteRegistroRecibida(facturas,factura.id))}>{siguienteRegistroRecibida(facturas,factura.id)}</b></div>
             </div>)}
-          {!emit&&campo("Nº de factura del proveedor",<input value={numProv} onChange={e=>setNumProv(e.target.value)} placeholder="Ej: 2026-0153" style={inp}/>)}
-          {campo(emit?"Cliente *":"Proveedor *",<input value={desc} onChange={e=>setDesc(e.target.value)} placeholder={emit?"Cliente · concepto":"Proveedor"} style={inp}/>)}
-          {campo("Proyecto",
-            <select value={proyecto} onChange={e=>setProyecto(e.target.value)} style={inp}>
-              <option value="">— Sin proyecto —</option>
-              {(projects||[]).map(p=><option key={p.name} value={p.name}>{p.name}</option>)}
-            </select>)}
+          {campo("Fecha *",<input value={fecha} onChange={e=>setFecha(e.target.value)} placeholder="DD/MM/AAAA" style={{...inp,borderColor:fecha&&!fechaOk?"#F5C2C2":"#E5E2DD"}}/>)}
+          {campo(emit?"Cliente *":"Proveedor *",<input value={desc} onChange={e=>setDesc(e.target.value)} placeholder={emit?"Cliente":"Proveedor"} style={inp}/>)}
           {!emit&&campo("Categoría *",
             <select value={categoria} onChange={e=>setCategoria(e.target.value)} style={{...inp,borderColor:categoria?"#E5E2DD":"#F5C2C2"}}>
               <option value="">— Elige —</option>
@@ -2667,7 +2670,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
             <select value={iva} onChange={e=>{setIva(e.target.value);calcTotal(base,e.target.value);}} style={inp}>
               {IVA_OPCIONES.map(o=><option key={o}>{o}</option>)}
             </select>)}
-          {campo("Total €",<input value={total} onChange={e=>setTotal(e.target.value)} placeholder="0.00" style={{...inp,fontWeight:700}}/>)}
+          {campo("Total factura €",<input value={total} onChange={e=>setTotal(e.target.value)} placeholder="0.00" style={{...inp,fontWeight:700}}/>)}
           {campo("Estado *",
             <select value={estado} onChange={e=>setEstado(e.target.value)} style={inp}>
               {EXCEL_ESTADOS(tipo).map(o=><option key={o}>{o}</option>)}
@@ -2675,20 +2678,24 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
           {campo(emit?`Fecha de cobro${pagadaSel?" *":""}`:`Fecha de pago${pagadaSel?" *":""}`,
             <input value={fechaPago} onChange={e=>setFechaPago(e.target.value)} placeholder="DD/MM/AAAA" style={{...inp,borderColor:!fechaPagoOk||(pagadaSel&&!fechaPago)?"#F5C2C2":"#E5E2DD"}}/>)}
         </div>
-        {campo(editar?"Archivo de la factura (PDF)":"Archivo de la factura (PDF) *",<PdfCell value={pdf} onChange={setPdf} tipo={tipo}/>)}
+        {campo(editar?"Foto o PDF de la factura":"Foto o PDF de la factura *",<PdfCell value={pdf} onChange={setPdf} tipo={tipo}/>)}
+        <div style={{fontSize:10,color:"#7F7973",margin:"-4px 0 10px"}}>Al guardar se copia en la carpeta de facturas {emit?"emitidas":"recibidas"} del Drive con el nombre <b>{(emit?refEdit:numReg).trim().toUpperCase()||"de la factura"}</b>.</div>
         {faltan.length>0&&<div style={{fontSize:10.5,color:"#B91C1C",fontWeight:600,margin:"2px 0 10px"}}>Falta: {faltan.join(", ")}</div>}
         <div style={{display:"flex",gap:8,justifyContent:"flex-end",marginTop:6}}>
           <button onClick={onCancel}
             style={{background:"#F2F0ED",color:"#3D3A36",border:"none",borderRadius:8,padding:"8px 18px",fontSize:12,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
             Cancelar
           </button>
-          <button disabled={!!faltan.length} title={faltan.length?"Falta: "+faltan.join(", "):""} onClick={()=>onConfirm({...factura,
-              ref:refEdit.trim(), num_factura:emit?(factura.num_factura||""):numProv.trim(), fecha, descripcion:desc.trim(), proyecto,
+          <button disabled={!!faltan.length} title={faltan.length?"Falta: "+faltan.join(", "):""} onClick={()=>{
+              const numero=(emit?refEdit:numReg).trim().toUpperCase();
+              if(pdf&&(pdf!==(factura.linkFactura||"")||factura._pendiente)) copiarFacturaDrive(pdf,tipo,numero);
+              onConfirm({...factura,
+              ref:emit?refEdit.trim():(factura.ref||""), num_factura:factura.num_factura||"", fecha, descripcion:desc.trim(), proyecto:factura.proyecto||"",
               base:String(base).trim(), iva, total:String(total).trim()||(numE(base)*(1+(parseFloat(iva)||0)/100)).toFixed(2),
               linkFactura:pdf, num_registro:emit?(factura.num_registro||""):numReg.trim().toUpperCase(), tipo_operacion:tipoOp, categoria:emit?"":categoria, estado_pago:estado, fecha_pago:fechaPago.trim(),
-              _pendiente:undefined, _fileNombre:undefined, _editar:undefined})}
+              _pendiente:undefined, _fileNombre:undefined, _editar:undefined, _nueva:undefined}); }}
             style={{background:faltan.length?"#B5AFA8":"#059669",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:12,fontWeight:700,cursor:faltan.length?"not-allowed":"pointer",fontFamily:"inherit"}}>
-            {editar?"💾 Guardar cambios":"✅ Confirmar y añadir"}
+            {factura._nueva?"✅ Añadir factura":editar?"💾 Guardar cambios":"✅ Confirmar y añadir"}
           </button>
         </div>
       </div>
@@ -2973,7 +2980,8 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
     requireUnlock(()=>{
       const currentYear=new Date().getFullYear().toString();
       setCollapsed(col=>({...col,[currentYear]:false}));
-      setFacturas(f=>[{id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",num_factura:"",descripcion:"",linkFactura:"",reparto:[]},...f]);
+      // Se abre el formulario con todos los campos del Excel del Drive; al guardar se añade a la lista
+      setAprobarModal({id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",num_factura:"",descripcion:"",linkFactura:"",reparto:[],_editar:true,_nueva:true});
     });
   }
   function doUpd(id,field,val){
@@ -3137,37 +3145,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
       {/* Por año → trimestre → mes. Cada trimestre y cada año tienen su recuento y su libro */}
       {(()=>{
         const renderFila=(r,i)=>{
-                              const proj=projects.find(p=>p.name===r.proyecto);
-                              const hasReparto=r.reparto?.some(x=>parseFloat(x.importe)>0);
-                              const sumaReparto=(r.reparto||[]).reduce((s,x)=>s+(parseFloat(x.importe)||0),0);
-                              const baseNum=parseFloat(r.base)||0;
-                              const repartoCompleto=hasReparto&&baseNum>0&&sumaReparto>=(baseNum-0.05);
-                              const faltaReparto=hasReparto&&!repartoCompleto&&baseNum>0;
-                              const falta=baseNum-sumaReparto;
-                              return(
-                                <tr key={r.id} style={{background:fondoEstado(est(r),i)}}>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <Sel value={r.proyecto} onChange={v=>upd(r.id,"proyecto",v)} options={projects.map(p=>p.name)} placeholder="— Proyecto —"/>
-                                    {proj&&<div style={{marginTop:2}}><Badge label={r.proyecto} colors={{bg:proj.light,text:proj.color}}/></div>}
-                                  </td>
-                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha||""} onChange={v=>upd(r.id,"fecha",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <div style={{display:"flex",alignItems:"center",gap:4}}>
-                                      {(r.ref||"").startsWith("FRC")&&(
-                                        <button onClick={()=>upd(r.id,"frcSign",r.frcSign==="-"?"+":"-")} style={{
-                                          background:r.frcSign==="-"?"#FDECEC":"#F7F6F4",
-                                          color:r.frcSign==="-"?"#B91C1C":"#059669",
-                                          border:"none",borderRadius:4,padding:"1px 6px",fontSize:11,fontWeight:700,
-                                          cursor:"pointer",fontFamily:"inherit",flexShrink:0,
-                                        }}>{r.frcSign==="-"?"−":"+"}</button>
-                                      )}
-                                      <Inp value={r.base} onChange={v=>upd(r.id,"base",v)} placeholder="0.00" w="75px" color={(r.ref||"").startsWith("FRC")&&r.frcSign==="-"?"#B91C1C":"#3D3A36"} bold/>
-                                    </div>
-                                  </td>
-                                  <td style={{padding:"3px 5px"}}><Sel value={r.iva} onChange={v=>upd(r.id,"iva",v)} options={IVA_OPCIONES}/></td>
-                                  <td style={{padding:"3px 5px"}}><Inp value={r.total} onChange={v=>upd(r.id,"total",v)} placeholder="0.00" w="75px" color={ac} bold/></td>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <Inp value={r.ref} onChange={v=>upd(r.id,"ref",v)} placeholder={tipo==="ingresos"?"FAC-001":"Concepto"}/>
+                              const refCelda=(
+                                <td style={{padding:"3px 5px"}}>
+                                    <Inp value={r.ref} onChange={v=>upd(r.id,"ref",v)} placeholder={tipo==="ingresos"?"FACE_001":"Concepto"}/>
                                     {(r.ref||"").startsWith("FRC")&&onRect&&(()=>{
                                       const sel=rect?.[String(r.id)]||"";
                                       const opciones=(facturas||[]).filter(f=>!(f.ref||"").startsWith("FRC")).sort((a,b)=>bancoTs(b.fecha)-bancoTs(a.fecha));
@@ -3185,18 +3165,47 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                       <div style={{fontSize:9,color:"#3D3A36",fontWeight:600,marginTop:2}}>↩️ rectificada por {pagoInfo.rectPor[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`].join(", ")}</div>
                                     )}
                                   </td>
-                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}>{r.num_registro&&<div style={{fontSize:10,fontWeight:800,color:"#3D3A36",marginBottom:2}}>{r.num_registro}</div>}<Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº proveedor" w="95px" bold/></td>}
-                                  <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder="Ej: Proyecto · concepto" w="160px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
-                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
-                                  <td style={{padding:"3px 5px",textAlign:"center"}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
-                                    nota={pagoInfo?.saldadas?.[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`]?.nota}
-                                    onClick={onSaldada?()=>requireUnlock(()=>onSaldada(`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.ref||"esta factura")):undefined}/></td>
+                              );
+                              const cuotaIva=r=>{ const c=numE(r.base)*(parseFloat(r.iva)||0)/100*(isFRCNeg(r)?-1:1); return numE(r.base)?c.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+"€":""; };
+                              return(
+                                <tr key={r.id} style={{background:fondoEstado(est(r),i)}}>
+                                  {/* Columnas en el mismo orden que el «Registro de facturas» del Drive */}
+                                  {tipo==="gastos"
+                                    ?<td style={{padding:"3px 5px"}}><Inp value={r.num_registro||""} onChange={v=>upd(r.id,"num_registro",v.toUpperCase())} placeholder={siguienteRegistroRecibida(facturas,r.id)} w="80px" bold/></td>
+                                    :refCelda}
+                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha||""} onChange={v=>upd(r.id,"fecha",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder={tipo==="ingresos"?"Cliente":"Proveedor"} w="150px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}><Sel value={r.categoria||""} onChange={v=>upd(r.id,"categoria",v)} options={EXCEL_CATEGORIAS} placeholder="— Categoría —"/></td>}
+                                  <td style={{padding:"3px 5px"}}><Sel value={r.tipo_operacion||""} onChange={v=>upd(r.id,"tipo_operacion",v)} options={EXCEL_TIPOS_OP[tipo]} placeholder="— Tipo —"/></td>
                                   <td style={{padding:"3px 5px"}}>
-                                    <button onClick={()=>requireUnlock(()=>setRepartoModal(r))}
-                                      style={{background:repartoCompleto?"#F7F6F4":faltaReparto?"#F7F6F4":"#F7F6F4",color:repartoCompleto?"#059669":faltaReparto?"#3D3A36":"#D94A32",border:faltaReparto?"1px solid #F1DE9C":"none",borderRadius:6,padding:"3px 9px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>
-                                      {repartoCompleto?"✅ Repartido":faltaReparto?`⚠️ Falta ${falta.toFixed(0)}€`:"🔀 Repartir"}
-                                    </button>
+                                    <div style={{display:"flex",alignItems:"center",gap:4}}>
+                                      {(r.ref||"").startsWith("FRC")&&(
+                                        <button onClick={()=>upd(r.id,"frcSign",r.frcSign==="-"?"+":"-")} style={{
+                                          background:r.frcSign==="-"?"#FDECEC":"#F7F6F4",
+                                          color:r.frcSign==="-"?"#B91C1C":"#059669",
+                                          border:"none",borderRadius:4,padding:"1px 6px",fontSize:11,fontWeight:700,
+                                          cursor:"pointer",fontFamily:"inherit",flexShrink:0,
+                                        }}>{r.frcSign==="-"?"−":"+"}</button>
+                                      )}
+                                      <Inp value={r.base} onChange={v=>upd(r.id,"base",v)} placeholder="0.00" w="75px" color={(r.ref||"").startsWith("FRC")&&r.frcSign==="-"?"#B91C1C":"#3D3A36"} bold/>
+                                    </div>
                                   </td>
+                                  <td style={{padding:"3px 5px"}}><Sel value={r.iva} onChange={v=>upd(r.id,"iva",v)} options={IVA_OPCIONES}/></td>
+                                  <td style={{padding:"3px 5px",fontSize:11,color:"#3D3A36",whiteSpace:"nowrap",textAlign:"right"}}>{cuotaIva(r)}</td>
+                                  <td style={{padding:"3px 5px"}}><Inp value={r.total} onChange={v=>upd(r.id,"total",v)} placeholder="0.00" w="75px" color={ac} bold/></td>
+                                  <td style={{padding:"3px 5px"}}>
+                                    {r.pagado
+                                      ?<div title="El banco ya la da por pagada/cobrada" style={{fontSize:11,fontWeight:700,color:"#059669",padding:"4px 2px"}}>{estadoExcel(r,tipo)}</div>
+                                      :<Sel value={estadoExcel(r,tipo)} onChange={v=>upd(r.id,"estado_pago",v)} options={EXCEL_ESTADOS(tipo)}/>}
+                                    <div style={{marginTop:3}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
+                                    nota={pagoInfo?.saldadas?.[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`]?.nota}
+                                    onClick={onSaldada?()=>requireUnlock(()=>onSaldada(`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.ref||"esta factura")):undefined}/></div>
+                                  </td>
+                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha_pago||""} onChange={v=>upd(r.id,"fecha_pago",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  {/* Además de las columnas del Excel, solo la foto/PDF de la factura */}
+                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} tipo={tipo} locked={!unlocked} onLock={()=>setShowLock(true)}
+                                    nombre={()=>tipo==="gastos"?(r.num_registro||siguienteRegistroRecibida(facturas,r.id)):(r.ref||"")}
+                                    onChange={v=>{ if(tipo==="gastos"&&!r.num_registro) upd(r.id,"num_registro",siguienteRegistroRecibida(facturas,r.id)); upd(r.id,"linkFactura",v); }}/></td>
                                   <td style={{padding:"3px 5px",whiteSpace:"nowrap"}}>
                                     {(()=>{ const f=faltanExcel(r,tipo); return(
                                       <button onClick={()=>requireUnlock(()=>setAprobarModal({...r,_editar:true}))}
@@ -3209,7 +3218,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                 </tr>
                               );
 };
-        const cols=["Proyecto","Fecha","Base €","IVA","Total €",tipo==="ingresos"?"Nº Factura":"Concepto",...(tipo==="gastos"?["Nº Factura"]:[]),"Descripción / Cliente","PDF",tipo==="gastos"?"Pagado":"Cobrada","Reparto",""];
+        const cols=tipo==="gastos"
+          ?["Nº factura","Fecha","Proveedor","Categoría","Tipo operación","Base imponible","% IVA","Cuota IVA","Total factura","Estado","Fecha de pago","Factura",""]
+          :["Nº factura","Fecha","Cliente","Tipo operación","Base imponible","% IVA","Cuota IVA","Total factura","Estado","Fecha de cobro","Factura",""];
         const totF=r=>(isFRCNeg(r)?-1:1)*numE(r.total);
         const resumen=lista=>{ const base=lista.reduce((s,r)=>s+signedBase(r),0), total=lista.reduce((s,r)=>s+totF(r),0); return {n:lista.length,base,iva:total-base,total}; };
         const eur=v=>v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+"€";
@@ -3327,8 +3338,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
         tipo={tipo}
         projects={projects}
         onConfirm={(aprobada)=>{
-          if(aprobarModal._editar){ // factura ya aprobada: se cambia en la lista (se guarda y va al Excel sola)
-            setFacturas(f=>f.map(x=>x.id===aprobarModal.id?aprobada:x));
+          if(aprobarModal._editar){ // factura nueva o ya aprobada: se añade/cambia en la lista (se guarda y va al Excel sola)
+            if(aprobarModal._nueva) setFacturas(f=>[aprobada,...f]);
+            else setFacturas(f=>f.map(x=>x.id===aprobarModal.id?aprobada:x));
             setAprobarModal(null);
             return;
           }
