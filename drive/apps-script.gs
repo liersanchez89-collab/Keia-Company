@@ -2,6 +2,8 @@
 // Instalado en script.google.com con la cuenta lier.sanchez@alumni.mondragon.edu,
 // proyecto "KEIA - Facturas a Drive", publicado como aplicación web (Ejecutar como: Yo,
 // Acceso: Cualquier usuario). Su URL /exec está en Vercel como DRIVE_SCRIPT_URL.
+// Para que lo puedan editar y publicar varias personas, el proyecto se puede mover a la unidad compartida del equipo
+// (Drive → clic derecho en el proyecto → Organizar → Mover). Se ejecuta con la cuenta de quien publica la versión.
 // Facturas: 02_FINANZAS / 02_FACTURAS / Facturas Emitidas o facturas recibidas, con el nombre de quien la subió.
 // Hojas de gastos aprobadas (desde 10/12/2026): 02Finanzas / 03hoja de gastos / año / mes / <persona que la creó>,
 // todo en PDF: la hoja y cada ticket por separado.
@@ -24,11 +26,12 @@ const SECRETO = "LA_MISMA_QUE_DRIVE_SECRET_EN_VERCEL";
 // Cada persona ve SU calendario: la app manda en d.cal el correo con el que ha entrado.
 // El de esta cuenta se lee directamente; el de los demás solo si lo han compartido con esta cuenta
 // (Google Calendar → Configuración del calendario → Compartir con determinadas personas).
-const MI_CORREO = "lier.sanchez@alumni.mondragon.edu";
+// «Esta cuenta» es la de quien publicó la versión actual del script (puede ser Lier o Asier si el script está en la unidad compartida).
+const MI_CORREO = () => String(Session.getEffectiveUser().getEmail() || "").toLowerCase();
 
 function calendario(d) {
   const correo = String(d.cal || "").trim().toLowerCase();
-  if (!correo || correo === MI_CORREO) return CalendarApp.getDefaultCalendar();
+  if (!correo || correo === MI_CORREO()) return CalendarApp.getDefaultCalendar();
   let cal = null;
   try { cal = CalendarApp.getCalendarById(correo); } catch (e) { cal = null; }
   if (!cal) throw new Error("SIN_ACCESO");
