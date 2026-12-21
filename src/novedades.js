@@ -12,6 +12,17 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-21-1",
+    fecha: "21/12/2026",
+    titulo: "🎯 Objetivos de lectura en Bookpoints",
+    cambios: [
+      "En Checkpoints › Bookpoints hay dos pestañas: «📖 Lecturas» (lo de siempre) y «🎯 Objetivos».",
+      "En Objetivos cada uno tiene su apartado para apuntar los libros que quiere leer: título, autor, topic, puntos previstos, fecha para leerlo y notas.",
+      "Tu apartado sale el primero y abierto. Puedes ver los objetivos de los demás, pero solo editas los tuyos.",
+      "Toca el estado para pasar de «Por leer» a «Leyendo» y «Leído». Con «✓ Leído → Bookpoints» el libro se apunta solo en tus lecturas con la fecha de hoy.",
+    ],
+  },
+  {
     id: "2026-12-18-2",
     fecha: "18/12/2026",
     titulo: "👥 Vuelve «Equipo»",
