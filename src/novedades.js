@@ -12,6 +12,15 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-21-3",
+    fecha: "21/12/2026",
+    titulo: "🎯 Los objetivos de lectura no suman puntos",
+    cambios: [
+      "En «Objetivos de lectura» ya no hay puntos ni botón para pasar a Bookpoints: es solo tu lista de libros por leer.",
+      "Solo cuentan los libros que apuntes en 📚 Bookpoints (los que ya has leído). Si apuntaste ahí un libro que aún no has leído, bórralo de Bookpoints.",
+    ],
+  },
+  {
     id: "2026-12-21-2",
     fecha: "21/12/2026",
     titulo: "🎯 Objetivos de lectura, más a mano",
