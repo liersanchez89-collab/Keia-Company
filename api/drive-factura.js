@@ -1,6 +1,7 @@
 // Copia en el Drive compartido del equipo cada factura (PDF) que se sube a la app.
 // La app lo llama justo después de subir el PDF: POST /api/drive-factura con
-// { path: "facturas/...", tipo: "ingresos"|"gastos" } y la sesión de quien sube. Aquí se comprueba que es del equipo,
+// { path: "facturas/...", tipo: "ingresos"|"gastos", nombre: "FACR_001" } y la sesión de quien sube.
+// El archivo (foto o PDF) se guarda con el nº de la factura, el mismo que tiene su fila en el Excel. Aquí se comprueba que es del equipo,
 // se descarga el PDF de Supabase Storage y se manda al Google Apps Script de la carpeta
 // de Drive (variables DRIVE_SCRIPT_URL y DRIVE_SECRET en Vercel).
 const SB_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -31,7 +32,9 @@ export default async function handler(req, res) {
     if (!/^facturas\/[\w.\-]+$/.test(path)) return res.status(400).json({ error: "Ruta no válida" });
 
     const f = await fetch(`${SB_URL}/storage/v1/object/${BUCKET}/${path}`, { headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}` } });
-    if (!f.ok) return res.status(404).json({ error: "No se encuentra el PDF" });
+    if (!f.ok) return res.status(404).json({ error: "No se encuentra la factura" });
+    const ext = (path.match(/\.(pdf|jpe?g|png|heic|heif|webp)$/i) || [, "pdf"])[1].toLowerCase();
+    const MIMES = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", heif: "image/heif", webp: "image/webp" };
     const data = Buffer.from(await f.arrayBuffer()).toString("base64");
 
     // Carpeta: 02_FINANZAS / 02_FACTURAS / Facturas Emitidas (ingresos) o facturas recibidas (gastos)
@@ -39,9 +42,11 @@ export default async function handler(req, res) {
     const tipo = String(body?.tipo || "");
     if (!["ingresos", "gastos"].includes(tipo)) return res.status(400).json({ error: "Falta el tipo de factura" });
     const ruta = ["02_FINANZAS", "02_FACTURAS", tipo === "ingresos" ? "Facturas emitidas" : "Facturas recibidas"];
-    // Nombre en Drive: "Nombre de quien la sube - AAAA-MM-DD - nombre original.pdf"
+    // Nombre en Drive: el nº de la factura (FACR_001.pdf, FACE_001.jpg…). Sin nº: "Persona - AAAA-MM-DD - nombre original"
     const fecha = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" }); // AAAA-MM-DD
     const original = path.replace(/^facturas\/\d+_/, "");
+    const numero = String(body?.nombre || "").replace(/[\u0000-\u001f]+/g, "").trim().slice(0, 80);
+    const nombre = numero ? `${numero}.${ext}` : `${yo.nombre} - ${fecha} - ${original}`;
     const r = await fetch(process.env.DRIVE_SCRIPT_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain" },
@@ -49,9 +54,8 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         secret: process.env.DRIVE_SECRET,
         ruta,
-        nombre: `${yo.nombre} - ${fecha} - ${original}`,
         descripcion: `Subida a la app KEIA por ${yo.nombre}`,
-        data,
+        archivos: [{ nombre, mime: MIMES[ext] || "application/pdf", data }],
       }),
     });
     const txt = await r.text();

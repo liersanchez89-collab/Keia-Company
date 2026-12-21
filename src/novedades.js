@@ -16,8 +16,8 @@ export const NOVEDADES = [
     fecha: "21/12/2026",
     titulo: "🧾 Tabla de facturas igual que el Excel del Drive",
     cambios: [
-      "La tabla de facturas recibidas y emitidas tiene ahora las mismas columnas y en el mismo orden que el «Registro de facturas» del Drive: Nº factura, Fecha, Proveedor/Cliente, Categoría (recibidas), Tipo de operación, Base, % IVA, Cuota IVA, Total, Estado y Fecha de pago/cobro.",
-      "Todas se pueden rellenar directamente en la tabla, y cada cambio se pasa solo a su fila del Excel.",
+      "La tabla y el formulario de facturas recibidas y emitidas tienen ahora solo los campos del «Registro de facturas» del Drive, en el mismo orden: Nº factura, Fecha, Proveedor/Cliente, Categoría (recibidas), Tipo de operación, Base, % IVA, Cuota IVA, Total, Estado y Fecha de pago/cobro.",
+      "Además solo queda un campo para subir la foto o el PDF de la factura. Se copia en la carpeta de facturas del Drive con el mismo nombre que su fila del Excel (por ejemplo FACR_001.jpg o FACE_001.pdf).",
       "«+ Nueva factura» abre un formulario con todos esos campos en vez de una fila vacía.",
     ],
   },
