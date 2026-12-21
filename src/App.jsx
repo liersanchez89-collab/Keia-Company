@@ -2092,7 +2092,7 @@ function CheckpointsTab({bp,setBP,bpGroups,setBPGroups,cv,setCV,cvGroups,setCVGr
   return(
     <div>
       <div style={{display:"flex",gap:0,borderBottom:"1px solid #E5E2DD",marginBottom:20}}>
-        {[{id:"bookpoints",label:"📚 Bookpoints"},{id:"customers",label:"🤝 Customers"}].map(t=>(
+        {[{id:"bookpoints",label:"📚 Bookpoints"},{id:"objetivos",label:"🎯 Objetivos de lectura"},{id:"customers",label:"🤝 Customers"}].map(t=>(
           <button key={t.id} onClick={()=>setSub(t.id)} style={{
             background:"transparent",color:sub===t.id?"#2B2926":"#6B665F",border:"none",
             borderBottom:sub===t.id?"2px solid #1C1C1E":"2px solid transparent",
@@ -2101,7 +2101,8 @@ function CheckpointsTab({bp,setBP,bpGroups,setBPGroups,cv,setCV,cvGroups,setCVGr
           }}>{t.label}</button>
         ))}
       </div>
-      {sub==="bookpoints"&&<BookpointsTab data={bp} setData={setBP} groups={bpGroups} setGroups={setBPGroups}/>}
+      {sub==="bookpoints"&&<BookpointsTab data={bp} setData={setBP} groups={bpGroups} setGroups={setBPGroups} irObjetivos={()=>setSub("objetivos")}/>}
+      {sub==="objetivos"&&<ObjetivosLectura/>}
       {sub==="customers" &&<CustomersTab  data={cv} setData={setCV} projects={projects} groups={cvGroups} setGroups={setCVGroups}/>}
     </div>
   );
@@ -2150,7 +2151,169 @@ function GroupManager({groups,setGroups,color}){
   );
 }
 
-function BookpointsTab({data,setData,groups,setGroups}){
+function BookpointsTab({data,setData,groups,setGroups,irObjetivos}){
+  return(
+    <div>
+      <ObjetivosBanner onClick={irObjetivos}/>
+      <BookpointsLecturas data={data} setData={setData} groups={groups} setGroups={setGroups}/>
+    </div>
+  );
+}
+// Tarjeta grande arriba de Bookpoints con tus objetivos de lectura
+function ObjetivosBanner({onClick}){
+  const [objs]=useObjetivosBP();
+  const mios=(objs||[]).filter(o=>o.member===perfil.nombre);
+  const n=k=>mios.filter(o=>o.estado===k).length;
+  const leyendo=mios.filter(o=>o.estado==="leyendo").map(o=>o.libro).filter(Boolean);
+  const txt=!perfil.nombre?"Mira qué libros quiere leer cada persona del equipo."
+    : mios.length===0?"Todavía no tienes objetivos. Apunta los libros que quieres leer."
+    : `${n("pendiente")} por leer · ${n("leyendo")} leyendo · ${n("leido")} leídos`+(leyendo.length?` — Ahora: ${leyendo.slice(0,2).join(", ")}`:"");
+  return(
+    <button onClick={onClick} style={{width:"100%",textAlign:"left",display:"flex",alignItems:"center",gap:14,
+      background:"#171717",color:"#FFF",border:"none",borderRadius:14,padding:"14px 18px",marginBottom:16,
+      cursor:"pointer",fontFamily:"inherit",boxShadow:"0 6px 20px rgba(0,0,0,0.12)"}}>
+      <span style={{fontSize:28,lineHeight:1}}>🎯</span>
+      <span style={{flex:1,minWidth:0}}>
+        <span style={{display:"block",fontWeight:700,fontSize:14,fontFamily:FONT_TITULOS}}>Mis objetivos de lectura</span>
+        <span style={{display:"block",fontSize:11,color:"#FFFFFFB3",marginTop:3,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{txt}</span>
+      </span>
+      <span style={{background:"#D94A32",color:"#FFF",borderRadius:99,padding:"7px 14px",fontSize:11,fontWeight:700,whiteSpace:"nowrap"}}>
+        {mios.length===0&&perfil.nombre?"+ Añadir":"Ver objetivos →"}
+      </span>
+    </button>
+  );
+}
+
+// ── OBJETIVOS DE LECTURA — cada persona sus libros por leer (tabla bp_objetivos) ──
+const ESTADOS_OBJ=[
+  {id:"pendiente",label:"Por leer",bg:"#F2F0ED",color:"#57534E"},
+  {id:"leyendo",label:"Leyendo",bg:"#FBE9E5",color:"#A8341F"},
+  {id:"leido",label:"Leído ✓",bg:"#DCFCE7",color:"#166534"},
+];
+const hoyDMY=()=>{ const d=new Date(); return `${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`; };
+function useObjetivosBP(){
+  const [objs,setObjs]=useState(null);
+  const recargar=useCallback(()=>sb.from("bp_objetivos").select("*").order("creado_en").then(({data,error})=>{
+    if(error){ console.warn("bp_objetivos",error); setObjs(x=>x||[]); return; }
+    setObjs(data||[]);
+  }),[]);
+  useEffect(()=>{
+    recargar();
+    const ch=sb.channel("rt:bp_obj_"+Math.random().toString(36).slice(2,7))
+      .on("postgres_changes",{event:"*",schema:"public",table:"bp_objetivos"},p=>{
+        if(p.eventType==="DELETE"){ const id=p.old?.id; setObjs(prev=>prev&&prev.filter(o=>o.id!==id)); return; }
+        if(p.new) setObjs(prev=>{
+          const a=prev||[]; const i=a.findIndex(o=>o.id===p.new.id);
+          if(i<0) return [...a,p.new];
+          // no pisar lo que se está escribiendo en este momento
+          const act=document.activeElement;
+          if(act&&(act.tagName==="INPUT"||act.tagName==="TEXTAREA")) return a;
+          const b=[...a]; b[i]=p.new; return b;
+        });
+      }).subscribe();
+    const vis=()=>{ if(document.visibilityState==="visible") recargar(); };
+    document.addEventListener("visibilitychange",vis);
+    return ()=>{ document.removeEventListener("visibilitychange",vis); try{ sb.removeChannel(ch); }catch{} };
+  },[recargar]);
+  return [objs,setObjs,recargar];
+}
+function ObjetivosLectura(){
+  const [objs,setObjs,recargar]=useObjetivosBP();
+  const timers=useRef({});
+  const movil=useEsMovil();
+  const guardar=(fila)=>{
+    clearTimeout(timers.current[fila.id]);
+    timers.current[fila.id]=setTimeout(async()=>{
+      const {error}=await sb.from("bp_objetivos").upsert(fila,{onConflict:"id"});
+      if(error){ console.error("❌ bp_objetivos",error); alert("No se ha podido guardar el objetivo."); recargar(); }
+    },500);
+  };
+  function add(m){
+    if(!puedoEditar(m)){ alert(`Solo puedes añadir objetivos en tu apartado (${perfil.nombre||"sin perfil"}).`); return; }
+    const fila={id:"obj"+Date.now()+Math.random().toString(36).slice(2,5),member:m,libro:"",autor:"",topic:"",puntos:"",fecha_limite:"",estado:"pendiente",notas:"",bookpoint_id:null};
+    setObjs(o=>[...(o||[]),fila]);
+    guardar(fila);
+  }
+  function upd(o,k,v){
+    if(!puedoEditar(o.member)) return;
+    const fila={...o,[k]:v};
+    setObjs(a=>a.map(x=>x.id===o.id?fila:x));
+    guardar(fila);
+  }
+  async function del(o){
+    if(!puedoEditar(o.member)) return;
+    clearTimeout(timers.current[o.id]);
+    setObjs(a=>a.filter(x=>x.id!==o.id));
+    const {error}=await sb.from("bp_objetivos").delete().eq("id",o.id);
+    if(error){ console.error("❌ bp_objetivos delete",error); recargar(); }
+  }
+  if(objs===null) return <div style={{fontSize:12,color:"#7F7973",padding:12}}>Cargando objetivos…</div>;
+  // Tu apartado primero
+  const orden=[...MIEMBROS_VISIBLES].sort((a,b)=>(b.name===perfil.nombre)-(a.name===perfil.nombre));
+  const EstadoBtn=({o})=>{
+    const e=ESTADOS_OBJ.find(x=>x.id===o.estado)||ESTADOS_OBJ[0];
+    const sig=ESTADOS_OBJ[(ESTADOS_OBJ.indexOf(e)+1)%ESTADOS_OBJ.length];
+    return <button onClick={()=>upd(o,"estado",sig.id)} title="Cambiar estado"
+      style={{background:e.bg,color:e.color,border:"none",borderRadius:99,padding:"3px 10px",fontSize:10,fontWeight:700,cursor:puedoEditar(o.member)?"pointer":"default",fontFamily:"inherit",whiteSpace:"nowrap"}}>{e.label}</button>;
+  };
+  return(
+    <div>
+      <div style={{fontSize:11,color:"#6B665F",marginBottom:12}}>
+        Apunta los libros que quieres leer. Cada uno tiene su apartado y solo puede editar el suyo. Los objetivos <b>no suman puntos</b>: cuando termines un libro, apúntalo en <b>📚 Bookpoints</b> y ahí es donde cuenta.
+      </div>
+      {orden.map(m=>{
+        const mios=objs.filter(o=>o.member===m.name);
+        const leidos=mios.filter(o=>o.estado==="leido").length;
+        const edit=puedoEditar(m.name);
+        const esYo=m.name===perfil.nombre;
+        return(
+          <Block key={m.name} name={esYo?`${m.name} (tú)`:m.name} color={m.color} light={m.light} defaultOpen={esYo}
+            badge={`${leidos}/${mios.length} leídos`}>
+            {mios.length>0&&<div style={{marginBottom:10}}><ProgressBar val={leidos} max={Math.max(mios.length,1)} color="#D94A32"/></div>}
+            {mios.length===0&&<div style={{fontSize:11,color:"#7F7973",fontStyle:"italic",marginBottom:8}}>Sin objetivos todavía.</div>}
+            {mios.length>0&&(movil?(
+              <div style={{marginBottom:6}}>
+                {mios.map(o=>(
+                  <FilaMovil key={o.id} color={m.color} onDel={edit?()=>del(o):null}
+                    extra={<EstadoBtn o={o}/>}
+                    campos={[
+                      ["Libro (título)",<Inp value={o.libro||""} onChange={v=>upd(o,"libro",v)} placeholder="Título del libro"/>,true],
+                      ["Autor",<Inp value={o.autor||""} onChange={v=>upd(o,"autor",v)} placeholder="Autor"/>,true],
+                      ["Topic",<Sel value={o.topic||""} onChange={v=>upd(o,"topic",v)} options={TOPICS}/>],
+                      ["Leer antes de",<DateInp value={o.fecha_limite||""} onChange={v=>upd(o,"fecha_limite",v)} w="100%"/>],
+                      ["Notas",<Inp value={o.notas||""} onChange={v=>upd(o,"notas",v)} placeholder="Por qué, quién lo recomienda…"/>,true],
+                    ]}/>
+                ))}
+              </div>
+            ):(
+              <div style={{overflowX:"auto",marginBottom:6}}>
+                <table style={{width:"100%",borderCollapse:"collapse",fontSize:11}}>
+                  <THead cols={["Libro","Autor","Topic","Leer antes de","Notas","Estado",""]} color={m.color}/>
+                  <tbody>
+                    {mios.map((o,i)=>(
+                      <tr key={o.id} style={{background:i%2===0?"#FFFFFF88":"transparent",opacity:o.estado==="leido"?0.75:1}}>
+                        <td style={{padding:"3px 5px"}}><Inp value={o.libro||""} onChange={v=>upd(o,"libro",v)} placeholder="Título"/></td>
+                        <td style={{padding:"3px 5px"}}><Inp value={o.autor||""} onChange={v=>upd(o,"autor",v)} placeholder="Autor"/></td>
+                        <td style={{padding:"3px 5px"}}><Sel value={o.topic||""} onChange={v=>upd(o,"topic",v)} options={TOPICS}/></td>
+                        <td style={{padding:"3px 5px"}}><DateInp value={o.fecha_limite||""} onChange={v=>upd(o,"fecha_limite",v)} w="110px"/></td>
+                        <td style={{padding:"3px 5px"}}><Inp value={o.notas||""} onChange={v=>upd(o,"notas",v)} placeholder="Notas"/></td>
+                        <td style={{padding:"3px 5px"}}><EstadoBtn o={o}/></td>
+                        <td style={{padding:"3px 5px"}}>{edit&&<DelBtn onClick={()=>del(o)}/>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+            {edit&&<AddBtn onClick={()=>add(m.name)} label="+ Añadir objetivo"/>}
+          </Block>
+        );
+      })}
+    </div>
+  );
+}
+
+function BookpointsLecturas({data,setData,groups,setGroups}){
   const add=(m,grp)=>setData(d=>({...d,[m]:[...d[m],{id:Date.now(),grupo:grp||"",autor:"",libro:"",topic:"",puntos:"",fecha:"",essay:"",linkMotorola:"",cc:""}]}));
   const upd=(m,id,f,v)=>setData(d=>({...d,[m]:d[m].map(r=>r.id===id?{...r,[f]:v}:r)}));
   const del=(m,id)=>setData(d=>({...d,[m]:d[m].filter(r=>r.id!==id)}));
