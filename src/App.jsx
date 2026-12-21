@@ -2622,7 +2622,7 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
   return(
     <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",zIndex:9999,display:"flex",alignItems:"center",justifyContent:"center"}}>
       <div style={{background:"#FFFFFF",borderRadius:14,padding:22,maxWidth:520,width:"95%",maxHeight:"92vh",overflowY:"auto",boxShadow:"0 8px 32px rgba(0,0,0,0.15)"}}>
-        <div style={{fontWeight:800,fontSize:14,color:"#171717",marginBottom:2,fontFamily:FONT_TITULOS}}>{editar?"✏️ Editar factura":"✅ Revisar y aprobar factura"} {emit?"emitida":"recibida"}</div>
+        <div style={{fontWeight:800,fontSize:14,color:"#171717",marginBottom:2,fontFamily:FONT_TITULOS}}>{factura._nueva?"➕ Nueva factura":editar?"✏️ Editar factura":"✅ Revisar y aprobar factura"} {emit?"emitida":"recibida"}</div>
         <div style={{fontSize:11,color:"#6B665F",marginBottom:14}}>{editar?"Cambia lo que quieras: se actualiza en la app y en su fila del Excel del Drive.":"Claude ha rellenado lo que ha leído. Revisa y completa lo que falte: así pasa entera a la app y al Excel del Drive."} Los campos con * son las columnas del «Registro de facturas {emit?"emitidas":"recibidas"}».</div>
         {emit&&campo("Tipo de factura",
           <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
@@ -2686,9 +2686,9 @@ function AprobarFacturaModal({factura, facturas, tipo, projects, onConfirm, onCa
               ref:refEdit.trim(), num_factura:emit?(factura.num_factura||""):numProv.trim(), fecha, descripcion:desc.trim(), proyecto,
               base:String(base).trim(), iva, total:String(total).trim()||(numE(base)*(1+(parseFloat(iva)||0)/100)).toFixed(2),
               linkFactura:pdf, num_registro:emit?(factura.num_registro||""):numReg.trim().toUpperCase(), tipo_operacion:tipoOp, categoria:emit?"":categoria, estado_pago:estado, fecha_pago:fechaPago.trim(),
-              _pendiente:undefined, _fileNombre:undefined, _editar:undefined})}
+              _pendiente:undefined, _fileNombre:undefined, _editar:undefined, _nueva:undefined})}
             style={{background:faltan.length?"#B5AFA8":"#059669",color:"#FFF",border:"none",borderRadius:8,padding:"8px 20px",fontSize:12,fontWeight:700,cursor:faltan.length?"not-allowed":"pointer",fontFamily:"inherit"}}>
-            {editar?"💾 Guardar cambios":"✅ Confirmar y añadir"}
+            {factura._nueva?"✅ Añadir factura":editar?"💾 Guardar cambios":"✅ Confirmar y añadir"}
           </button>
         </div>
       </div>
@@ -2973,7 +2973,8 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
     requireUnlock(()=>{
       const currentYear=new Date().getFullYear().toString();
       setCollapsed(col=>({...col,[currentYear]:false}));
-      setFacturas(f=>[{id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",num_factura:"",descripcion:"",linkFactura:"",reparto:[]},...f]);
+      // Se abre el formulario con todos los campos del Excel del Drive; al guardar se añade a la lista
+      setAprobarModal({id:Date.now(),fecha:"",base:"",iva:"21%",total:"",proyecto:"",ref:"",num_factura:"",descripcion:"",linkFactura:"",reparto:[],_editar:true,_nueva:true});
     });
   }
   function doUpd(id,field,val){
@@ -3144,30 +3145,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                               const repartoCompleto=hasReparto&&baseNum>0&&sumaReparto>=(baseNum-0.05);
                               const faltaReparto=hasReparto&&!repartoCompleto&&baseNum>0;
                               const falta=baseNum-sumaReparto;
-                              return(
-                                <tr key={r.id} style={{background:fondoEstado(est(r),i)}}>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <Sel value={r.proyecto} onChange={v=>upd(r.id,"proyecto",v)} options={projects.map(p=>p.name)} placeholder="— Proyecto —"/>
-                                    {proj&&<div style={{marginTop:2}}><Badge label={r.proyecto} colors={{bg:proj.light,text:proj.color}}/></div>}
-                                  </td>
-                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha||""} onChange={v=>upd(r.id,"fecha",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <div style={{display:"flex",alignItems:"center",gap:4}}>
-                                      {(r.ref||"").startsWith("FRC")&&(
-                                        <button onClick={()=>upd(r.id,"frcSign",r.frcSign==="-"?"+":"-")} style={{
-                                          background:r.frcSign==="-"?"#FDECEC":"#F7F6F4",
-                                          color:r.frcSign==="-"?"#B91C1C":"#059669",
-                                          border:"none",borderRadius:4,padding:"1px 6px",fontSize:11,fontWeight:700,
-                                          cursor:"pointer",fontFamily:"inherit",flexShrink:0,
-                                        }}>{r.frcSign==="-"?"−":"+"}</button>
-                                      )}
-                                      <Inp value={r.base} onChange={v=>upd(r.id,"base",v)} placeholder="0.00" w="75px" color={(r.ref||"").startsWith("FRC")&&r.frcSign==="-"?"#B91C1C":"#3D3A36"} bold/>
-                                    </div>
-                                  </td>
-                                  <td style={{padding:"3px 5px"}}><Sel value={r.iva} onChange={v=>upd(r.id,"iva",v)} options={IVA_OPCIONES}/></td>
-                                  <td style={{padding:"3px 5px"}}><Inp value={r.total} onChange={v=>upd(r.id,"total",v)} placeholder="0.00" w="75px" color={ac} bold/></td>
-                                  <td style={{padding:"3px 5px"}}>
-                                    <Inp value={r.ref} onChange={v=>upd(r.id,"ref",v)} placeholder={tipo==="ingresos"?"FAC-001":"Concepto"}/>
+                              const refCelda=(
+                                <td style={{padding:"3px 5px"}}>
+                                    <Inp value={r.ref} onChange={v=>upd(r.id,"ref",v)} placeholder={tipo==="ingresos"?"FACE_001":"Concepto"}/>
                                     {(r.ref||"").startsWith("FRC")&&onRect&&(()=>{
                                       const sel=rect?.[String(r.id)]||"";
                                       const opciones=(facturas||[]).filter(f=>!(f.ref||"").startsWith("FRC")).sort((a,b)=>bancoTs(b.fecha)-bancoTs(a.fecha));
@@ -3185,12 +3165,51 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                       <div style={{fontSize:9,color:"#3D3A36",fontWeight:600,marginTop:2}}>↩️ rectificada por {pagoInfo.rectPor[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`].join(", ")}</div>
                                     )}
                                   </td>
-                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}>{r.num_registro&&<div style={{fontSize:10,fontWeight:800,color:"#3D3A36",marginBottom:2}}>{r.num_registro}</div>}<Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº proveedor" w="95px" bold/></td>}
-                                  <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder="Ej: Proyecto · concepto" w="160px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
-                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
-                                  <td style={{padding:"3px 5px",textAlign:"center"}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
+                              );
+                              const cuotaIva=r=>{ const c=numE(r.base)*(parseFloat(r.iva)||0)/100*(isFRCNeg(r)?-1:1); return numE(r.base)?c.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+"€":""; };
+                              return(
+                                <tr key={r.id} style={{background:fondoEstado(est(r),i)}}>
+                                  {/* Columnas en el mismo orden que el «Registro de facturas» del Drive */}
+                                  {tipo==="gastos"
+                                    ?<td style={{padding:"3px 5px"}}><Inp value={r.num_registro||""} onChange={v=>upd(r.id,"num_registro",v.toUpperCase())} placeholder={siguienteRegistroRecibida(facturas,r.id)} w="80px" bold/></td>
+                                    :refCelda}
+                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha||""} onChange={v=>upd(r.id,"fecha",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  <td style={{padding:"3px 5px"}}><InpBlur value={r.descripcion||""} onChange={v=>upd(r.id,"descripcion",v)} placeholder={tipo==="ingresos"?"Cliente":"Proveedor"} w="150px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}><Sel value={r.categoria||""} onChange={v=>upd(r.id,"categoria",v)} options={EXCEL_CATEGORIAS} placeholder="— Categoría —"/></td>}
+                                  <td style={{padding:"3px 5px"}}><Sel value={r.tipo_operacion||""} onChange={v=>upd(r.id,"tipo_operacion",v)} options={EXCEL_TIPOS_OP[tipo]} placeholder="— Tipo —"/></td>
+                                  <td style={{padding:"3px 5px"}}>
+                                    <div style={{display:"flex",alignItems:"center",gap:4}}>
+                                      {(r.ref||"").startsWith("FRC")&&(
+                                        <button onClick={()=>upd(r.id,"frcSign",r.frcSign==="-"?"+":"-")} style={{
+                                          background:r.frcSign==="-"?"#FDECEC":"#F7F6F4",
+                                          color:r.frcSign==="-"?"#B91C1C":"#059669",
+                                          border:"none",borderRadius:4,padding:"1px 6px",fontSize:11,fontWeight:700,
+                                          cursor:"pointer",fontFamily:"inherit",flexShrink:0,
+                                        }}>{r.frcSign==="-"?"−":"+"}</button>
+                                      )}
+                                      <Inp value={r.base} onChange={v=>upd(r.id,"base",v)} placeholder="0.00" w="75px" color={(r.ref||"").startsWith("FRC")&&r.frcSign==="-"?"#B91C1C":"#3D3A36"} bold/>
+                                    </div>
+                                  </td>
+                                  <td style={{padding:"3px 5px"}}><Sel value={r.iva} onChange={v=>upd(r.id,"iva",v)} options={IVA_OPCIONES}/></td>
+                                  <td style={{padding:"3px 5px",fontSize:11,color:"#3D3A36",whiteSpace:"nowrap",textAlign:"right"}}>{cuotaIva(r)}</td>
+                                  <td style={{padding:"3px 5px"}}><Inp value={r.total} onChange={v=>upd(r.id,"total",v)} placeholder="0.00" w="75px" color={ac} bold/></td>
+                                  <td style={{padding:"3px 5px"}}>
+                                    {r.pagado
+                                      ?<div title="El banco ya la da por pagada/cobrada" style={{fontSize:11,fontWeight:700,color:"#059669",padding:"4px 2px"}}>{estadoExcel(r,tipo)}</div>
+                                      :<Sel value={estadoExcel(r,tipo)} onChange={v=>upd(r.id,"estado_pago",v)} options={EXCEL_ESTADOS(tipo)}/>}
+                                    <div style={{marginTop:3}}><EstadoPagoBadge estado={est(r)} ingreso={tipo==="ingresos"}
                                     nota={pagoInfo?.saldadas?.[`${tipo==="ingresos"?"ing":"gas"}:${r.id}`]?.nota}
-                                    onClick={onSaldada?()=>requireUnlock(()=>onSaldada(`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.ref||"esta factura")):undefined}/></td>
+                                    onClick={onSaldada?()=>requireUnlock(()=>onSaldada(`${tipo==="ingresos"?"ing":"gas"}:${r.id}`,r.ref||"esta factura")):undefined}/></div>
+                                  </td>
+                                  <td style={{padding:"3px 5px"}}><DateInp value={r.fecha_pago||""} onChange={v=>upd(r.id,"fecha_pago",v)} w="110px" locked={!unlocked} onLock={()=>setShowLock(true)}/></td>
+                                  {/* Datos propios de la app */}
+                                  {tipo==="gastos"&&<td style={{padding:"3px 5px"}}><Inp value={r.num_factura||""} onChange={v=>upd(r.id,"num_factura",v)} placeholder="Nº proveedor" w="95px"/></td>}
+                                  {tipo==="gastos"&&refCelda}
+                                  <td style={{padding:"3px 5px"}}>
+                                    <Sel value={r.proyecto} onChange={v=>upd(r.id,"proyecto",v)} options={projects.map(p=>p.name)} placeholder="— Proyecto —"/>
+                                    {proj&&<div style={{marginTop:2}}><Badge label={r.proyecto} colors={{bg:proj.light,text:proj.color}}/></div>}
+                                  </td>
+                                  <td style={{padding:"3px 5px"}}><PdfCell value={r.linkFactura} onChange={v=>upd(r.id,"linkFactura",v)} locked={!unlocked} onLock={()=>setShowLock(true)} tipo={tipo}/></td>
                                   <td style={{padding:"3px 5px"}}>
                                     <button onClick={()=>requireUnlock(()=>setRepartoModal(r))}
                                       style={{background:repartoCompleto?"#F7F6F4":faltaReparto?"#F7F6F4":"#F7F6F4",color:repartoCompleto?"#059669":faltaReparto?"#3D3A36":"#D94A32",border:faltaReparto?"1px solid #F1DE9C":"none",borderRadius:6,padding:"3px 9px",fontSize:10,fontWeight:700,cursor:"pointer",fontFamily:"inherit",whiteSpace:"nowrap"}}>
@@ -3209,7 +3228,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
                                 </tr>
                               );
 };
-        const cols=["Proyecto","Fecha","Base €","IVA","Total €",tipo==="ingresos"?"Nº Factura":"Concepto",...(tipo==="gastos"?["Nº Factura"]:[]),"Descripción / Cliente","PDF",tipo==="gastos"?"Pagado":"Cobrada","Reparto",""];
+        const cols=tipo==="gastos"
+          ?["Nº factura","Fecha","Proveedor","Categoría","Tipo operación","Base imponible","% IVA","Cuota IVA","Total factura","Estado","Fecha de pago","Nº proveedor","Concepto","Proyecto","PDF","Reparto",""]
+          :["Nº factura","Fecha","Cliente","Tipo operación","Base imponible","% IVA","Cuota IVA","Total factura","Estado","Fecha de cobro","Proyecto","PDF","Reparto",""];
         const totF=r=>(isFRCNeg(r)?-1:1)*numE(r.total);
         const resumen=lista=>{ const base=lista.reduce((s,r)=>s+signedBase(r),0), total=lista.reduce((s,r)=>s+totF(r),0); return {n:lista.length,base,iva:total-base,total}; };
         const eur=v=>v.toLocaleString("es-ES",{minimumFractionDigits:2,maximumFractionDigits:2})+"€";
@@ -3327,8 +3348,9 @@ function FacturasTab({facturas, setFacturas, tipo, projects, pagoInfo, rect, onR
         tipo={tipo}
         projects={projects}
         onConfirm={(aprobada)=>{
-          if(aprobarModal._editar){ // factura ya aprobada: se cambia en la lista (se guarda y va al Excel sola)
-            setFacturas(f=>f.map(x=>x.id===aprobarModal.id?aprobada:x));
+          if(aprobarModal._editar){ // factura nueva o ya aprobada: se añade/cambia en la lista (se guarda y va al Excel sola)
+            if(aprobarModal._nueva) setFacturas(f=>[aprobada,...f]);
+            else setFacturas(f=>f.map(x=>x.id===aprobarModal.id?aprobada:x));
             setAprobarModal(null);
             return;
           }

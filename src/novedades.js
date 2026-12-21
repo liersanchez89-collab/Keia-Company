@@ -12,6 +12,16 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-21-5",
+    fecha: "21/12/2026",
+    titulo: "🧾 Tabla de facturas igual que el Excel del Drive",
+    cambios: [
+      "La tabla de facturas recibidas y emitidas tiene ahora las mismas columnas y en el mismo orden que el «Registro de facturas» del Drive: Nº factura, Fecha, Proveedor/Cliente, Categoría (recibidas), Tipo de operación, Base, % IVA, Cuota IVA, Total, Estado y Fecha de pago/cobro.",
+      "Todas se pueden rellenar directamente en la tabla, y cada cambio se pasa solo a su fila del Excel.",
+      "«+ Nueva factura» abre un formulario con todos esos campos en vez de una fila vacía.",
+    ],
+  },
+  {
     id: "2026-12-21-4",
     fecha: "21/12/2026",
     titulo: "🧾 Facturas: todos los campos del Excel del Drive",
