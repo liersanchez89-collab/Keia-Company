@@ -12,6 +12,14 @@
 
 export const NOVEDADES = [
   {
+    id: "2026-12-22-1",
+    fecha: "22/12/2026",
+    titulo: "🧾 Excel de facturas: fechas corregidas",
+    cambios: [
+      "Las facturas que se pasan al Excel del Drive salían con un día menos (10/11 aparecía como 09/11). Ya salen con su fecha correcta.",
+    ],
+  },
+  {
     id: "2026-12-21-5",
     fecha: "21/12/2026",
     titulo: "🧾 Tabla de facturas igual que el Excel del Drive",

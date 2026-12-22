@@ -21,7 +21,7 @@
 // SECRETO tiene que ser igual que DRIVE_SECRET en Vercel (NO se sube a GitHub: repo público).
 
 const CARPETA_ID = "0AEBExL2YDxRwUk9PVA";
-const VERSION = 4;
+const VERSION = 5;
 const SECRETO = "LA_MISMA_QUE_DRIVE_SECRET_EN_VERCEL";
 // Cada persona ve SU calendario: la app manda en d.cal el correo con el que ha entrado.
 // El de esta cuenta se lee directamente; el de los demás solo si lo han compartido con esta cuenta
@@ -172,14 +172,16 @@ function cabeceraMes(sh) {
 }
 
 // Fechas como las guarda la app: DD/MM/AAAA (también D-M-AA, D.M.AAAA o AAAA-MM-DD)
+// Las fechas se crean a las 12:00: si la zona horaria del script no es la del Excel (Madrid),
+// a medianoche el Excel mostraría el día anterior (pasó el 22/12/2026: 10/11 salía 09/11).
 function aFecha(f) {
   const s = String(f || "").trim();
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12);
   m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);
   if (!m) return null;
   const anio = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
-  const d = new Date(anio, Number(m[2]) - 1, Number(m[1]));
+  const d = new Date(anio, Number(m[2]) - 1, Number(m[1]), 12);
   return d.getMonth() === Number(m[2]) - 1 ? d : null; // 31/02 no vale
 }
 function aNum(x) {
@@ -400,4 +402,11 @@ function doPost(e) {
 
 function salida(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Para dar permiso de Hojas de cálculo: ejecutar esta función desde el editor con la cuenta que publica la app
+// y marcar TODAS las casillas en la pantalla de permisos. Solo lee el nombre del Excel de recibidas; no cambia nada.
+function probarPermisos() {
+  const nombre = SpreadsheetApp.openById("1eQENknu8QbesVP0k0D-d8i-MKwjtf0uLoRRO0ce6EUw").getName();
+  Logger.log("Permiso OK, puedo abrir: " + nombre);
 }
