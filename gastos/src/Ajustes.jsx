@@ -26,7 +26,7 @@ function Banco({ recargar, avisar }) {
         <div key={c.id} className="fila">
           <div className="crece">
             <b>{c.banco}</b>
-            <small className={mal || c.error ? "mal" : ""}>{mal ? "⚠ Permiso caducado: vuelve a conectarlo abajo" : c.error ? `⚠ ${c.error}` : `Conectado · el permiso dura ${dias} días más`}</small>
+            <small className={mal || c.error ? "mal" : ""}>{mal ? "⚠ Permiso caducado: vuelve a conectarlo abajo" : c.error ? `⚠ ${c.error}` : `Conectado · quedan ${dias} días`}</small>
           </div>
           <button className="plano" disabled={!!ocupado} onClick={() => confirm(`¿Desconectar ${c.banco}? Los movimientos que ya tienes se quedan.`) &&
             hacer("quitar", async () => { await banco("desconectar", { id: c.id }); await ver(); await recargar(); })}>Desconectar</button>
